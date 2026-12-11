@@ -38,22 +38,42 @@ st.markdown("""
 .water-header {background:#10394b;color:white;border-radius:12px;padding:24px;margin-bottom:16px;}
 .water-header h1 {color:white;font-size:clamp(1.65rem,4vw,2.7rem);margin:0;padding:.3rem 0;}
 .water-header p {margin:0;color:#e4edf3;}
-.water-header .brand {font-size:.82rem;letter-spacing:.14em;font-weight:700;color:#f0d17e;}
+.water-header .brand {font-size:1.22rem;letter-spacing:.075em;font-weight:800;color:#fff;}
+.water-header .brand a {color:#fff;text-decoration:none;}
+.water-header .brand a:hover {text-decoration:underline;}
+.water-header {margin-bottom:4px;}
+[data-testid="stCaptionContainer"],[data-testid="stCaptionContainer"] p {color:#50646d !important;line-height:1.35;}
+[class*="st-key-panel_"] [data-testid="stVerticalBlock"] {gap:.45rem;}
+[class*="st-key-panel_"] [data-testid="stMetric"] {gap:.12rem;}
+[class*="st-key-panel_"] [data-testid="stMetricValue"] {line-height:1.12;}
+.trend-pill {margin:1px 0;padding:5px 9px;}
+.panel-heading {display:flex;align-items:center;gap:8px;}
+.bridge-icon {width:32px;height:20px;flex:none;}
+.flow-diagram {margin:-5px 0;color:#176f8a;}
+.flow-diagram svg {display:block;width:100%;height:26px;}
+.tributary-metrics {min-height:136px;}
+.tributary-metrics .metric-main {font-size:clamp(1.5rem,3vw,2.5rem);font-weight:750;line-height:1.2;color:#086b98;margin:2px 0 7px;}
+.tributary-metrics .metric-detail {font-size:.82rem;color:#50646d;margin-top:5px;}
+.tide-card {background:#deeff3;border-radius:8px;padding:9px 8px;text-align:center;}
+.tide-card .tide-height {font-size:clamp(1.25rem,2.7vw,2.1rem);font-weight:750;color:#086b98;line-height:1.15;}
+.tide-card .tide-day {font-size:.85rem;font-weight:700;color:#10394b;}
+.tide-card .tide-time {font-size:.85rem;color:#435d69;}
+@media(max-width:640px){.tributary-metrics{min-height:0;}.flow-diagram svg{height:22px;}.water-header .brand{font-size:1rem;}}
 """ + hero_css + """
 </style>
 <div class="water-header">
-<div class="brand">CUMBERLAND MATTERS</div>
+<div class="brand"><a href="https://www.cumberlandmatters.com/" target="_blank" rel="noopener">CUMBERLAND MATTERS</a></div>
 <p class="byline">INDEPENDENT LOCAL WRITING</p>
 <h1>Comox Valley Water Monitor</h1>
 <p>Rainfall · Reservoir · Tributaries · Courtenay River · Harbour</p>
-<p>Independent monitoring of our interconnected water systems.</p>
+
 </div>
 """, unsafe_allow_html=True)
 st.caption("Independent information, not an official flood warning or forecast. All times Pacific (UTC−7).")
 st.markdown("[Official emergency updates](https://www.comoxvalleyrd.ca/eoc) · [Environment Canada weather alerts](https://weather.gc.ca/warnings/index_e.html?prov=bc) · [BC River Forecast Centre](https://bcrfc.env.gov.bc.ca/warnings/)")
 period = st.radio("Observation history", ["12 hours", "24 hours", "48 hours", "7 days"], index=1, horizontal=True)
 hours = {"12 hours": 12, "24 hours": 24, "48 hours": 48, "7 days": 168}[period]
-st.caption("Sources refresh when the dashboard is open. Observation cache: 15 min; weather: 1 hour; tides: 6 hours.")
+st.caption("Updates every 15 minutes while open · forecasts cached separately.")
 
 @st.cache_data(ttl=900, show_spinner=False)
 def observations(station):
@@ -89,7 +109,7 @@ def stamp(t):
 def num(value, digits=1, unit=""):
     return "Unavailable" if value is None or pd.isna(value) else f"{value:,.{digits}f} {unit}".strip()
 
-def chart(df, unit, key, refs=(), bars=False, interval=None, markers=False, tide_points=None, height=205, daily=False, color="#187ca4"):
+def chart(df, unit, key, refs=(), bars=False, interval=None, markers=False, tide_points=None, height=190, daily=False, color="#187ca4", x_window=None, latest_dot=False):
     data = df.copy()
     if interval and len(data):
         data = data.set_index("time").reindex(pd.date_range(data.time.min(), data.time.max(), freq=f"{interval}min")).rename_axis("time").reset_index()
@@ -98,6 +118,11 @@ def chart(df, unit, key, refs=(), bars=False, interval=None, markers=False, tide
     fig = go.Figure(go.Bar(**kwargs, marker_color=color) if bars else
                     go.Scatter(**kwargs, mode="markers" if markers else "lines", connectgaps=False,
                                line=dict(color=color, width=2.2), marker=dict(color=color, size=7), fill="tozeroy" if not markers and unit=="m³/s" else None, fillcolor="rgba(24,124,164,.08)"))
+    if latest_dot and data.value.notna().any():
+        last=data.dropna(subset=["value"]).iloc[-1]
+        fig.add_trace(go.Scatter(x=[last.time.tz_localize(None)],y=[last.value],
+            mode="markers",marker=dict(color=color,size=8,line=dict(color="#ffffff",width=1)),
+            hovertemplate="%{x|%b %d %H:%M} PT<br>%{y:.3f} "+unit+"<extra>Latest observation</extra>"))
     if tide_points is not None and len(tide_points):
         fig.add_trace(go.Scatter(x=tide_points.time.dt.tz_localize(None), y=tide_points.value,
             mode="markers", marker=dict(color="#10394b",size=6),
@@ -108,6 +133,8 @@ def chart(df, unit, key, refs=(), bars=False, interval=None, markers=False, tide
                       xaxis=dict(tickformat="%b %d" if daily else "%b %d<br>%H:%M"),
                       showlegend=False, hovermode="closest", template="plotly_white", yaxis=dict(rangemode="normal", fixedrange=False),
                       font=dict(color="#10394b"), paper_bgcolor="white", plot_bgcolor="#f2f7fa")
+    if x_window is not None:
+        fig.update_xaxes(range=[pd.Timestamp(v).tz_localize(None) for v in x_window])
     st.plotly_chart(fig, use_container_width=True, key=key, config={"displaylogo":False,"displayModeBar":False})
 
 def load_station(code, now):
@@ -128,27 +155,35 @@ def load_station(code, now):
 def window(df, row):
     return df[(df.time >= row.time-pd.Timedelta(hours=hours)) & (df.time <= row.time)]
 
-def heading(label):
-    st.markdown(f'<div class="panel-heading">{label}</div>', unsafe_allow_html=True)
+def heading(label, bridge=False):
+    icon = ('<svg class="bridge-icon" viewBox="0 0 48 25" aria-hidden="true" fill="none" stroke="#9dd9c8" stroke-width="1.7" stroke-linejoin="round">'
+            '<path d="M2 20H46M4 18L11 5H37L44 18M4 18H44M11 5L18 18L24 5L30 18L37 5M11 5V18M24 5V18M37 5V18M2 23H46"/></svg>') if bridge else ""
+    st.markdown(f'<div class="panel-heading">{icon}{label}</div>', unsafe_allow_html=True)
 
 def pill(label, reference=False):
     st.markdown(f'<div class="trend-pill{" ref" if reference else ""}">{label}</div>',unsafe_allow_html=True)
 
-def arrow(label):
-    st.markdown(f'<div class="flow-arrow">↓ &nbsp;{label}</div>',unsafe_allow_html=True)
+def arrow(label, confluence=False):
+    if confluence:
+        svg='<svg viewBox="0 0 600 30" preserveAspectRatio="none" aria-hidden="true"><path d="M150 1V10H300" stroke="#187ca4" stroke-width="2" fill="none" vector-effect="non-scaling-stroke"/><path d="M450 1V10H300V22" stroke="#188278" stroke-width="2" fill="none" vector-effect="non-scaling-stroke"/><path d="M295 21L300 29L305 21Z" fill="#176f8a"/></svg>'
+        st.markdown(f'<div class="flow-diagram">{svg}</div><div class="flow-arrow">{label}</div>',unsafe_allow_html=True)
+    else:
+        st.markdown(f'<div class="flow-arrow">↓ &nbsp;{label}</div>',unsafe_allow_html=True)
 
-def readings(code, now, refs=(), compact=False):
+def readings(code, now, refs=(), compact=False, shared_end=None):
     names={"cox":"Comox Lake reservoir","puc2":"Puntledge River at Courtenay",
            "tso":"Tsolum River near Courtenay","crt":"Courtenay River · 5th Street Bridge"}
     name,unit,interval=ds.STATIONS[code]
     with st.container(border=True,key="panel_"+code):
-        heading(names[code])
+        heading(names[code], bridge=code=="crt")
         df,row=load_station(code,now)
         if df is None:
             return
-        data=window(df,row)
+        chart_end=shared_end if shared_end is not None else row.time
+        chart_start=chart_end-pd.Timedelta(hours=hours)
+        data=df[(df.time>=chart_start)&(df.time<=chart_end)].copy()
         def metrics():
-            st.metric("Latest observation",num(row.value,3 if unit=="m" else 1,unit))
+            st.metric("Latest reading",num(row.value,3 if unit=="m" else 1,unit))
             earlier=df[(df.time<=row.time-pd.Timedelta(hours=1))&(df.time>=row.time-pd.Timedelta(hours=1,minutes=interval))]
             if len(earlier) and earlier.value.notna().any():
                 change=row.value-ds.latest(earlier).value
@@ -174,9 +209,23 @@ def readings(code, now, refs=(), compact=False):
             st.caption(f"Selected period maximum: {num(data.value.max(),3 if unit=='m' else 1,unit)}")
         def graph():
             st.caption("Recorded observations · "+unit)
-            chart(data,unit,code,refs=refs,interval=interval,color="#188278" if code=="tso" else "#187ca4")
+            chart(data,unit,code,refs=refs,interval=interval,color="#188278" if code=="tso" else "#187ca4",x_window=(chart_start,chart_end),latest_dot=True)
         if compact:
-            metrics()
+            older=df[(df.time<=row.time-pd.Timedelta(hours=1))&(df.time>=row.time-pd.Timedelta(hours=1,minutes=interval))]
+            trend="One-hour change unavailable"
+            if len(older) and older.value.notna().any():
+                change=row.value-ds.latest(older).value
+                direction="Rising" if change>0 else "Falling" if change<0 else "Steady"
+                trend=f"{direction} · {change:+.1f} m³/s / ~1h"
+            peak=data.value.max()
+            if code=="tso":
+                crossed=[(v,n) for v,n in refs if row.value>=v]
+                note=f"At or above {max(crossed)[1]} return flow" if crossed else "Below 2-year return flow"
+                style=" ref" if crossed else ""
+            else:
+                note=f"{(1-row.value/peak)*100:.0f}% below selected-period peak" if pd.notna(peak) and peak>0 and row.value<=peak else "Selected-period peak unavailable"
+                style=""
+            st.markdown(f'<div class="tributary-metrics"><div class="metric-main">{num(row.value,1,unit)}</div><div class="trend-pill">{trend}</div><div class="trend-pill{style}">{note}</div><div class="metric-detail">Selected period maximum: {num(peak,1,unit)}</div></div>',unsafe_allow_html=True)
             graph()
         else:
             l,r=st.columns([1,2])
@@ -334,12 +383,17 @@ def dashboard():
     rain_panel(now)
     readings("cox",now,[(135.33,"Free spill · 135.330 m")])
     st.markdown('<div class="flow-split"><div>↓ &nbsp; Reservoir outflow</div><div>Separate watershed</div></div>',unsafe_allow_html=True)
+    ends=[]
+    for code in ("puc2","tso"):
+        try: ends.append(ds.latest(observations(code)).time)
+        except Exception: pass
+    shared_end=max(ends) if ends else pd.Timestamp(now)
     left,right=st.columns(2)
     with left:
-        readings("puc2",now,compact=True)
+        readings("puc2",now,compact=True,shared_end=shared_end)
     with right:
-        readings("tso",now,[(185.2,"2-year"),(235.5,"5-year"),(262.0,"10-year")],compact=True)
-    arrow("Confluence")
+        readings("tso",now,[(185.2,"2-year"),(235.5,"5-year"),(262.0,"10-year")],compact=True,shared_end=shared_end)
+    arrow("Confluence",confluence=True)
     readings("crt",now,[(4.185,"10-year · 4.185 m")])
     arrow("Downstream to the estuary")
     with st.container(border=True,key="panel_tides"):
@@ -371,21 +425,23 @@ def dashboard():
                 with col:
                     if len(options):
                         high=options.loc[options.value.idxmax()]
-                        st.metric(day.strftime("%a %b %d"),num(high.value,3,"m"))
-                        st.caption(high.time.strftime("%I:%M %p PT").lstrip("0"))
+                        day_label=day.strftime("%a %b %d")
+                        time_label=high.time.strftime("%I:%M %p PT").lstrip("0")
+                        height_label=num(high.value,3,"m")
+                        st.markdown(f'<div class="tide-card"><div class="tide-day">{day_label}</div><div class="tide-time">{time_label}</div><div class="tide-height">{height_label}</div></div>',unsafe_allow_html=True)
                     else:
                         st.metric(day.strftime("%a %b %d"),"—")
             st.caption(f"CHS station 07965 · retrieved {stamp(fetched)} · metres above chart datum.")
             if continuous is not None:
-                chart(continuous[(continuous.time>=now)&(continuous.time<end)],"m","tide",tide_points=future)
+                chart(continuous[(continuous.time>=now)&(continuous.time<end)],"m","tide",refs=[(4.77,"MHHW · 4.77 m")],tide_points=future)
             else:
                 st.info("Continuous predictions unavailable; showing predicted high/low points only.")
-                chart(future,"m","tide_hilo",markers=True)
+                chart(future,"m","tide_hilo",refs=[(4.77,"MHHW · 4.77 m")],markers=True)
             with st.expander("All predicted high and low tides"):
                 st.dataframe(future.assign(Time=future.time.dt.strftime("%a %b %d %H:%M PT")).rename(columns={"value":"Predicted height (m)"})[["Time","Predicted height (m)"]],hide_index=True,use_container_width=True)
         except Exception:
             st.warning("Tide predictions temporarily unavailable.")
-        st.caption("Predicted astronomical tides only. Actual water levels can differ due to wind, pressure and storm surge. Not for navigation.")
+        st.caption("Mean Higher High Water: 4.77 m (CHS station 07965; chart datum), a tidal reference, not a flood threshold. High tides can slow drainage into the estuary. Actual levels may differ due to weather and storm surge. Not for navigation.")
     with st.container(border=True,key="panel_weather"):
         heading("Courtenay · weather outlook")
         weather_panel(now)
