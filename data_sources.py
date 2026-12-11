@@ -18,8 +18,7 @@ STATIONS = {
     "crt": ("Courtenay River · 5th Street Bridge", "m", 5),
 }
 LOCATIONS = {
-    "Cumberland": (49.618, -125.026),
-    "Cruickshank River near mouth": (49.578611, -125.213889),
+    "Courtenay": (49.684, -124.990),
 }
 
 def get(url, params=None):
@@ -86,8 +85,9 @@ def forecast(location):
     params = {
         "latitude": lat, "longitude": lon, "timezone": "GMT",
         "forecast_days": 8,
+        "past_days": 1,
         "current": "temperature_2m,precipitation,weather_code,wind_speed_10m,wind_direction_10m",
-        "hourly": "temperature_2m,precipitation,rain,snowfall,freezing_level_height,wind_speed_10m",
+        "hourly": "temperature_2m,precipitation,rain,snowfall,freezing_level_height,wind_speed_10m,weather_code",
     }
     data = get(METEO, params).json()
     hourly = pd.DataFrame(data["hourly"])
@@ -116,3 +116,26 @@ def tide_series(station_id, code, start, end):
     df["time"] = pd.to_datetime(df["eventDate"], utc=True).dt.tz_convert(PT)
     df["value"] = pd.to_numeric(df["value"], errors="coerce")
     return df[["time", "value"]].drop_duplicates("time").dropna().sort_values("time")
+
+# Optional archive branch: only publish after confirming redistribution permission.
+ARCHIVE = "https://raw.githubusercontent.com/ksnaden/comox-valley-water-monitor/data-history/history/"
+
+def combine_observations(*frames):
+    combined = pd.concat([f.dropna(subset=["value"]) for f in frames if f is not None], ignore_index=True)
+    return combined.drop_duplicates("time", keep="last").sort_values("time").reset_index(drop=True)
+
+def archived_observations(station, days=9):
+    from io import StringIO
+    now = datetime.now(PT)
+    months = sorted({(now-timedelta(days=i)).strftime("%Y-%m") for i in range(days+1)})
+    frames = []
+    for month in months:
+        response = requests.get(f"{ARCHIVE}{station}/{month}.csv", timeout=5)
+        if response.status_code == 404:
+            continue
+        response.raise_for_status()
+        df = pd.read_csv(StringIO(response.text))
+        df["time"] = pd.to_datetime(df.time, utc=True).dt.tz_convert(PT)
+        df["value"] = pd.to_numeric(df.value, errors="coerce")
+        frames.append(df[["time","value"]])
+    return combine_observations(*frames) if frames else None
