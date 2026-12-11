@@ -1,0 +1,118 @@
+"""Independent Comox Valley Water Monitor data adapters."""
+from datetime import datetime, timezone, timedelta
+import re
+import pandas as pd
+import requests
+
+# BC adopted permanent UTC-07:00 Pacific Time in March 2026.
+PT = timezone(timedelta(hours=-7), name="PCT")
+HYDRO = "https://www.bchydro.com/info/res_hydromet/data/"
+CHS = "https://api-iwls.dfo-mpo.gc.ca/api/v1"
+METEO = "https://api.open-meteo.com/v1/forecast"
+
+STATIONS = {
+    "cmx": ("Comox Dam precipitation", "mm", 15),
+    "cox": ("Comox Lake reservoir", "m", 5),
+    "puc2": ("Puntledge River discharge", "m³/s", 5),
+    "tso": ("Tsolum River discharge", "m³/s", 5),
+    "crt": ("Courtenay River · 5th Street Bridge", "m", 5),
+}
+LOCATIONS = {
+    "Cumberland": (49.618, -125.026),
+    "Cruickshank River near mouth": (49.578611, -125.213889),
+}
+
+def get(url, params=None):
+    response = requests.get(url, params=params, timeout=18,
+                            headers={"User-Agent": "CumberlandMatters-WaterMonitor/1.0"})
+    response.raise_for_status()
+    return response
+
+def number(raw):
+    try:
+        value = float(raw.strip())
+        return value if -999 < value < 1e8 else float("nan")
+    except ValueError:
+        return float("nan")
+
+def parse_hydro(raw, station):
+    """Preserve blank water-level fields; never confuse stage with discharge."""
+    if "(PCT)" not in raw:
+        raise ValueError("Unexpected feed time-zone label; verify before displaying.")
+    rows = []
+    for line in raw.splitlines():
+        if not re.match(r"^\d{4}/\d{2}/\d{2} \d{2}:\d{2}:\d{2}", line):
+            continue
+        stamp = datetime.strptime(line[:19], "%Y/%m/%d %H:%M:%S").replace(tzinfo=PT)
+        value = number(line[37:] if station in ("puc2", "tso") else line[19:37])
+        rows.append((stamp, value))
+    if not rows:
+        raise ValueError("No timestamped observations returned")
+    df = pd.DataFrame(rows, columns=["time", "value"]).drop_duplicates("time").sort_values("time")
+    if not df.value.notna().any():
+        raise ValueError("No valid observations returned")
+    return df.reset_index(drop=True)
+
+def hydro(station):
+    return parse_hydro(get(HYDRO + station + ".txt").text, station)
+
+def latest(df):
+    return df.dropna(subset=["value"]).iloc[-1]
+
+def rain_total(df, hours):
+    """Only report a complete, exact rolling interval with no counter reset or gaps."""
+    end = latest(df).time
+    start = end - pd.Timedelta(hours=hours)
+    values = df[(df.time >= start) & (df.time <= end)].copy()
+    expected = hours * 4 + 1
+    if len(values) != expected or values.time.iloc[0] != start or values.value.isna().any():
+        return None
+    if (values.time.diff().dropna() != pd.Timedelta(minutes=15)).any():
+        return None
+    if (values.value.diff().dropna() < 0).any():
+        return None
+    return float(values.value.iloc[-1] - values.value.iloc[0])
+
+def rain_series(df):
+    """Convert a cumulative counter to 15-minute increments without bridging missing readings."""
+    result = df.copy()
+    result["value"] = df.value.diff()
+    good = (df.time.diff() == pd.Timedelta(minutes=15)) & (result.value >= 0)
+    result.loc[~good, "value"] = float("nan")
+    return result
+
+def forecast(location):
+    lat, lon = LOCATIONS[location]
+    params = {
+        "latitude": lat, "longitude": lon, "timezone": "GMT",
+        "forecast_days": 8,
+        "current": "temperature_2m,precipitation,weather_code,wind_speed_10m,wind_direction_10m",
+        "hourly": "temperature_2m,precipitation,rain,snowfall,freezing_level_height,wind_speed_10m",
+    }
+    data = get(METEO, params).json()
+    hourly = pd.DataFrame(data["hourly"])
+    hourly["time"] = pd.to_datetime(hourly.time, utc=True).dt.tz_convert(PT)
+    current = data["current"]
+    current["time"] = pd.to_datetime(current["time"], utc=True).tz_convert(PT)
+    return current, hourly
+
+def tide_station():
+    stations = get(CHS + "/stations", {"code": "07965"}).json()
+    match = next((s for s in stations if str(s.get("code")).zfill(5) == "07965"), None)
+    if match is None:
+        raise ValueError("Comox station 07965 not returned")
+    return match["id"]
+
+def tide_series(station_id, code, start, end):
+    def iso(stamp):
+        return stamp.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    params = {"time-series-code": code, "from": iso(start), "to": iso(end)}
+    if code == "wlp":
+        params["resolution"] = "FIFTEEN_MINUTES"
+    records = get(f"{CHS}/stations/{station_id}/data", params).json()
+    if not records:
+        raise ValueError(f"No {code} predictions returned")
+    df = pd.DataFrame(records)
+    df["time"] = pd.to_datetime(df["eventDate"], utc=True).dt.tz_convert(PT)
+    df["value"] = pd.to_numeric(df["value"], errors="coerce")
+    return df[["time", "value"]].drop_duplicates("time").dropna().sort_values("time")
