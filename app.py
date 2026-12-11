@@ -37,13 +37,15 @@ def weather(location):
 
 @st.cache_data(ttl=21600, show_spinner=False)
 def tides(day):
-    start = datetime.fromisoformat(day).replace(tzinfo=ds.PT)
-    end = start + timedelta(days=8)
+    today = datetime.fromisoformat(day).replace(tzinfo=ds.PT)
+    start = today - timedelta(days=1)
+    end = today + timedelta(days=8)
     station = ds.tide_station()
     # Request each day separately to stay within API time-range limits.
-    hilo = ds.tide_series(station, "wlp-hilo", start, end)
+    hilo = pd.concat([ds.tide_series(station, "wlp-hilo", start, today+timedelta(days=5)),
+                      ds.tide_series(station, "wlp-hilo", today+timedelta(days=5), end)]).drop_duplicates("time").sort_values("time")
     try:
-        pieces = [ds.tide_series(station, "wlp", start+timedelta(days=i), start+timedelta(days=i+1)) for i in range(8)]
+        pieces = [ds.tide_series(station, "wlp", start+timedelta(days=i), start+timedelta(days=i+1)) for i in range(9)]
         continuous = pd.concat(pieces).drop_duplicates("time").sort_values("time")
     except Exception:
         continuous = None
@@ -169,7 +171,7 @@ def dashboard():
     st.divider()
     river("cox",now,[(135.33,"Free spill · 135.330 m")])
     st.divider()
-    st.caption("↓ Puntledge River (reservoir outflow) and Tsolum River (separate watershed)")
+    st.caption("↓ Puntledge River (downstream of reservoir) and Tsolum River (separate watershed)")
     left,right=st.columns(2)
     with left:
         river("puc2",now)
