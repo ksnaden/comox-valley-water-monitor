@@ -1,7 +1,7 @@
 import unittest
 from datetime import datetime, timedelta
 import pandas as pd
-from data_sources import parse_hydro, rain_total, rain_series, PT
+from data_sources import parse_hydro, rain_total, rain_total_info, rain_series, PT
 
 class DataTests(unittest.TestCase):
     def test_blank_stage_discharge(self):
@@ -21,7 +21,9 @@ class DataTests(unittest.TestCase):
         times=pd.date_range(datetime(2026,12,9,tzinfo=PT),periods=97,freq="15min")
         df=pd.DataFrame({"time":times,"value":range(97)})
         self.assertEqual(rain_total(df,24),96)
-        self.assertIsNone(rain_total(df.drop(index=50),24))
+        self.assertEqual(rain_total_info(df.drop(index=50),24),(96,True))
+        self.assertIsNone(rain_total(df.drop(index=0),24))
+        self.assertIsNone(rain_total(df.drop(index=range(40,50)),24))
         self.assertIsNone(rain_total(df,48))
         self.assertTrue(pd.isna(rain_series(df.drop(index=50)).loc[51,"value"]))
 
