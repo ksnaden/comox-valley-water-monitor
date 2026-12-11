@@ -22,9 +22,9 @@ for photo, mime in [(Path(__file__).parent/"assets"/"comox-lake.png", "image/png
         break
 st.markdown("""
 <style>
-.block-container {max-width:1120px;padding-top:1.4rem;padding-bottom:1rem;}
+.block-container {max-width:1120px;padding-top:4rem;padding-bottom:1rem;}
 .stApp {background:#edf3f6;}
-[data-testid="stVerticalBlockBorderWrapper"] {background:#fff;border:1px solid #b5c7cf;border-radius:12px;}
+[data-testid="stVerticalBlockBorderWrapper"], [data-testid="stVerticalBlockBorderWrapper"] > div {background:#fff;border:1px solid #b5c7cf;border-radius:12px;}
 [data-testid="stMetricValue"] {color:#086b98;font-weight:750;font-size:clamp(1.65rem,3vw,2.65rem);}
 [data-testid="stMetricLabel"] {font-size:.84rem;}
 .panel-heading {background:#10394b;color:white;padding:9px 12px;border-radius:7px;font-weight:750;font-size:.95rem;letter-spacing:.025em;text-transform:uppercase;}
@@ -196,40 +196,48 @@ def rain_panel(now):
         if df is None: return
         l,r=st.columns([1,2])
         with l:
-            st.metric("Past 24 hours (rolling)",precip(ds.rain_total(df,24)))
-            for n in (48,168):
-                value=ds.rain_total(df,n)
-                st.caption(f"{n//24} days: {precip(value)}")
+            value,gap=ds.rain_total_info(df,24)
+            st.metric("Past 24 hours (rolling)",precip(value))
+            any_gaps=gap
+            for n,label in [(48,"48 hours"),(168,"7 days")]:
+                value,gap=ds.rain_total_info(df,n)
+                any_gaps=any_gaps or gap
+                st.caption(f"{label}: {precip(value)}")
             coverage=(row.time-df.time.min()).total_seconds()/86400
-            st.caption(f"Available record: {coverage:.1f} days. Incomplete totals are suppressed.")
+            st.caption(f"Available record: {coverage:.1f} days.")
+            if any_gaps:
+                st.caption("Some intermediate readings missing. Totals use measured cumulative counter endpoints; long gaps or observed resets suppress totals.")
         with r:
-            increments=ds.rain_series(df)
-            # Each 15-minute increment ends at its timestamp; midnight belongs to prior day.
-            selected=increments[increments.time>=row.time-pd.Timedelta(days=7)].copy()
-            selected["day"]=(selected.time-pd.Timedelta(seconds=1)).dt.floor("D")
             days=[]
-            for day,group in selected.groupby("day"):
-                # Do not show a daily total if any interval is invalid.
-                # Edge days may be partial, but must have contiguous readings.
-                if group.value.notna().all() and (group.time.diff().dropna()==pd.Timedelta(minutes=15)).all():
-                    days.append((day,float(group.value.sum()),"Partial" if len(group)!=96 else "Complete"))
+            observed=df.dropna(subset=["value"]).sort_values("time")
+            first=max(observed.time.iloc[0],row.time-pd.Timedelta(days=7))
+            for day in pd.date_range(first.floor("D"),row.time.floor("D"),freq="D"):
+                start=max(day,first)
+                end=min(day+pd.Timedelta(days=1),row.time)
+                value,gaps=ds.rain_between(df,start,end)
+                if value is not None:
+                    partial=start!=day or end!=day+pd.Timedelta(days=1)
+                    status=("Partial" if partial else "Complete")+(" · intermediate gaps" if gaps else "")
+                    days.append((day,value,status))
             st.caption("Daily precipitation totals (mm) · available days")
             if days:
                 daily_df=pd.DataFrame(days,columns=["time","value","coverage"])
                 fig=go.Figure(go.Bar(x=daily_df.time.dt.tz_localize(None),y=daily_df.value,
-                    marker_color=["#42a4bb" if x=="Partial" else "#187ca4" for x in daily_df.coverage],
+                    marker_color=["#42a4bb" if x.startswith("Partial") else "#187ca4" for x in daily_df.coverage],
                     text=daily_df.value.map(lambda x:f"{x:.0f}"),textposition="outside",
                     customdata=daily_df.coverage,hovertemplate="%{x|%b %d}: %{y:.0f} mm (%{customdata})<extra></extra>"))
                 fig.update_layout(height=180,margin=dict(l=4,r=8,t=25,b=4),template="plotly_white",
                     xaxis=dict(tickformat="%b %d"),yaxis=dict(rangemode="tozero"),paper_bgcolor="white",plot_bgcolor="#f2f7fa")
                 st.plotly_chart(fig,use_container_width=True,key="rain_daily",config={"displayModeBar":False})
-                st.caption("Lighter bars are partial days; gaps are omitted, not treated as zero.")
+                st.caption("Lighter bars are partial days. Totals use observed cumulative endpoints; missing boundaries or long gaps are omitted.")
             else: st.caption("No complete contiguous daily segments available.")
         with st.expander("Detailed rainfall history"):
             chart(window(ds.rain_series(df),row),"mm / 15 min","rain",bars=True,interval=15)
             selected=window(df,row).copy()
-            if len(selected)>1 and selected.value.notna().all() and (selected.time.diff().dropna()==pd.Timedelta(minutes=15)).all() and (selected.value.diff().dropna()>=0).all():
-                selected["value"]=selected.value-selected.value.iloc[0]
+            valid=selected.dropna(subset=["value"])
+            total,gaps=ds.rain_between(df,valid.time.iloc[0],valid.time.iloc[-1]) if len(valid)>1 else (None,False)
+            if total is not None:
+                selected["value"]=selected.value-valid.value.iloc[0]
                 chart(selected,"mm","rain_cumulative",interval=15)
             else:
                 st.caption("Cumulative chart unavailable due to missing readings or a counter reset.")
