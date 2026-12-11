@@ -11,6 +11,7 @@ import data_sources as ds
 
 WATER_BLUE = "#187ca4"
 WATER_FILL = "rgba(24,124,164,.15)"
+CHART_TIME = "%{x|%b %d, %-I:%M %p} PT"
 
 st.set_page_config(page_title="Comox Valley Water Monitor", page_icon="🌊", layout="wide")
 # Use the original local photograph, with a plain navy fallback.
@@ -80,6 +81,23 @@ st.markdown("""
 .tide-card .tide-height {font-size:clamp(1.25rem,2.7vw,2.1rem);font-weight:750;color:#086b98;line-height:1.15;}
 .tide-card .tide-day {font-size:.85rem;font-weight:700;color:#10394b;}
 .tide-card .tide-time {font-size:.85rem;color:#435d69;}
+.weather-metrics {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:3px 0;}
+.weather-card {background:#deeff3;border-radius:7px;padding:8px 6px;text-align:center;min-width:0;}
+.weather-card .weather-label {font-size:.8rem;font-weight:700;line-height:1.3;color:#10394b;}
+.weather-card .weather-value {font-size:clamp(1.12rem,2.3vw,1.85rem);font-weight:750;line-height:1.25;color:#086b98;margin:2px 0;overflow-wrap:anywhere;}
+.weather-card .weather-detail {font-size:.75rem;line-height:1.25;color:#435d69;}
+.weather-days {width:100%;border-collapse:collapse;font-size:.88rem;line-height:1.3;color:#10394b;}
+.weather-days caption {text-align:left;font-weight:700;padding:4px 0;color:#10394b;}
+.weather-days th,.weather-days td {padding:5px 6px;border-bottom:1px solid #dce7ec;vertical-align:middle;}
+.weather-days th {text-align:left;font-weight:650;}
+.weather-days thead {background:#f2f7fa;}
+.weather-days td:nth-child(n+3),.weather-days thead th:nth-child(n+3) {text-align:right;}
+@media(max-width:520px){
+    .weather-metrics {gap:5px;}
+    .weather-card .weather-label {font-size:.72rem;overflow-wrap:anywhere;}
+    .weather-days {font-size:.76rem;}
+    .weather-days th,.weather-days td {padding:5px 3px;}
+}
 @media(max-width:640px){.tributary-metrics{min-height:0;}.flow-diagram svg{height:22px;}.water-header .brand{font-size:1rem;}}
 .water-header {position:relative;}
 .water-header .hero-top {display:flex;align-items:flex-start;justify-content:space-between;gap:12px;}
@@ -122,7 +140,7 @@ def tides(day):
     return hilo, continuous, datetime.now(ds.PT)
 
 def stamp(t):
-    return t.strftime("%b %d · %H:%M PT")
+    return t.strftime("%b %d · ") + t.strftime("%I:%M %p PT").lstrip("0")
 
 def num(value, digits=1, unit=""):
     return "Unavailable" if value is None or pd.isna(value) else f"{value:,.{digits}f} {unit}".strip()
@@ -132,7 +150,7 @@ def chart(df, unit, key, refs=(), bars=False, interval=None, markers=False, tide
     if interval and len(data):
         data = data.set_index("time").reindex(pd.date_range(data.time.min(), data.time.max(), freq=f"{interval}min")).rename_axis("time").reset_index()
     x = data.time.dt.tz_localize(None)
-    kwargs = dict(x=x, y=data.value, hovertemplate="%{x|%b %d %H:%M} PT<br>%{y:.3f} "+unit+"<extra></extra>")
+    kwargs = dict(x=x, y=data.value, hovertemplate=CHART_TIME+"<br>%{y:.3f} "+unit+"<extra></extra>")
     elevation=key in ("cox","crt")
     valid=data.dropna(subset=["value"])
     # Elevation charts use a local baseline, rather than forcing a zero-metre axis.
@@ -171,7 +189,7 @@ def chart(df, unit, key, refs=(), bars=False, interval=None, markers=False, tide
         last = valid.iloc[-1]
         fig.add_trace(go.Scatter(x=[last.time.tz_localize(None)],y=[last.value],
             mode="markers",marker=dict(color=color,size=8,line=dict(color="#ffffff",width=1)),
-            hovertemplate="%{x|%b %d %H:%M} PT<br>%{y:.3f} "+unit+"<extra>Latest observation</extra>"))
+            hovertemplate=CHART_TIME+"<br>%{y:.3f} "+unit+"<extra>Latest observation</extra>"))
         if show_elevation_label:
             fig.add_annotation(
                 xref="paper", x=1, yref="y", y=last.value, xanchor="left", xshift=5,
@@ -181,7 +199,7 @@ def chart(df, unit, key, refs=(), bars=False, interval=None, markers=False, tide
     if tide_points is not None and len(tide_points):
         fig.add_trace(go.Scatter(x=tide_points.time.dt.tz_localize(None), y=tide_points.value,
             mode="markers", marker=dict(color="#10394b",size=6),
-            hovertemplate="%{x|%b %d %H:%M} PT<br>%{y:.3f} m<extra>High / low tide</extra>"))
+            hovertemplate=CHART_TIME+"<br>%{y:.3f} m<extra>High / low tide</extra>"))
     # Center each Tsolum label on its own line so nearby lines cannot be mistaken for it.
     tsolum_positions = {"2-year": (0.02, "left"), "5-year": (0.5, "center"), "10-year": (0.98, "right")}
     for level, label in refs:
@@ -200,13 +218,16 @@ def chart(df, unit, key, refs=(), bars=False, interval=None, markers=False, tide
             )
     fig.update_layout(height=height, margin=dict(l=4,r=72 if show_elevation_label else 12,t=18,b=4),
                       yaxis_title=None if key in ds.STATIONS else unit,
-                      xaxis=dict(tickformat="%b %d" if daily else "%b %d<br>%H:%M"),
+                      xaxis=dict(type="date", tickformat="%b %d" if daily else "%-I:%M %p\n%b %d"),
                       showlegend=False, hovermode="closest", template="plotly_white", yaxis=dict(rangemode="normal", fixedrange=False),
                       font=dict(color="#10394b"), paper_bgcolor="white", plot_bgcolor="#f2f7fa")
     if bounds is not None:
         fig.update_yaxes(range=bounds)
     if x_window is not None:
-        fig.update_xaxes(range=[pd.Timestamp(v).tz_localize(None) for v in x_window],dtick=12*60*60*1000)
+        fig.update_xaxes(
+            range=[pd.Timestamp(v).tz_localize(None) for v in x_window],
+            dtick=12 * 60 * 60 * 1000, tickformat="%-I %p\n%b %d",
+        )
     st.plotly_chart(fig, use_container_width=True, key=key, config={"displaylogo":False,"displayModeBar":False})
 
 def load_station(code, now):
@@ -463,37 +484,58 @@ def weather_icon(code):
 
 def weather_panel(now):
     try:
-        (current, df), fetched = weather("Courtenay")
-        st.caption(f"Open-Meteo modelled conditions: {stamp(current['time'])} · retrieved {stamp(fetched)}")
-        a,b,c = st.columns(3)
+        (current, df), _ = weather("Courtenay")
         code = current.get("weather_code")
-        a.metric(weather_icon(code)+" "+condition(code), num(current.get("temperature_2m"),0,"°C"))
-        b.metric("Next 24h precipitation", precip(forecast_sum(df,now,24)))
-        c.metric("Next 48h precipitation", precip(forecast_sum(df,now,48)))
-        st.caption(f"Recent modelled precipitation: {precip(current.get('precipitation'))} · wind: {num(current.get('wind_speed_10m'),0,'km/h')}")
-        st.markdown("**Three-day outlook**")
+        wind = current.get("wind_speed_10m")
+        summary = [
+            ("Now · " + weather_icon(code) + " " + condition(code),
+             num(current.get("temperature_2m"), 0, "°C"), "Wind " + num(wind, 0, "km/h") if pd.notna(wind) else ""),
+            ("Next 24h precipitation", precip(forecast_sum(df, now, 24)), ""),
+            ("Next 48h precipitation", precip(forecast_sum(df, now, 48)), ""),
+        ]
+        cards = []
+        for label, value, detail in summary:
+            detail_html = f'<div class="weather-detail">{escape(detail)}</div>' if detail else ""
+            cards.append(
+                f'<div class="weather-card"><div class="weather-label">{escape(label)}</div>'
+                f'<div class="weather-value">{escape(value)}</div>{detail_html}</div>'
+            )
+        st.html('<div class="weather-metrics">' + "".join(cards) + '</div>')
+
+        rows = []
         # Precipitation is accumulated over the preceding hour; assign midnight
         # precipitation to the previous local day. Temperatures are instantaneous.
         forecast_start = 1 if now.hour >= 18 else 0
-        forecast_end = pd.Timestamp(now).normalize()+pd.Timedelta(days=forecast_start+3)
-        for offset in range(forecast_start,forecast_start+3):
-            day = now.date()+timedelta(days=offset)
-            local = df[df.time.dt.date==day]
-            rain = df[(df.time-pd.Timedelta(hours=1)).dt.date==day]
-            total = rain.precipitation.sum() if len(rain)==24 and rain.precipitation.notna().all() else None
-            codes = pd.concat([local.weather_code,rain.weather_code]).dropna()
+        forecast_end = pd.Timestamp(now).normalize() + pd.Timedelta(days=forecast_start + 3)
+        for offset in range(forecast_start, forecast_start + 3):
+            day = now.date() + timedelta(days=offset)
+            local = df[df.time.dt.date == day]
+            rain = df[(df.time - pd.Timedelta(hours=1)).dt.date == day]
+            total = rain.precipitation.sum() if len(rain) == 24 and rain.precipitation.notna().all() else None
+            codes = pd.concat([local.weather_code, rain.weather_code]).dropna()
             code = int(codes.max()) if len(codes) else None
-            x,y,z,w=st.columns([1.3,1.3,1.5,1])
-            x.markdown("**"+("Today" if offset==0 else day.strftime("%a %b %d"))+"**")
-            y.write(weather_icon(code)+" "+condition(code))
-            z.write(f"{num(local.temperature_2m.max(),0,'°C')} / {num(local.temperature_2m.min(),0,'°C')}" if len(local) else "Unavailable")
-            w.write(precip(total))
-        st.caption("Full-day highs, lows and precipitation totals, including snow as water.")
-        future = df[(df.time>now)&(df.time<=forecast_end)].copy()
+            date_label = "Today" if offset == 0 else day.strftime("%a %b %d")
+            conditions = weather_icon(code) + " " + condition(code)
+            temperatures = local.temperature_2m.dropna()
+            high_low = f"{temperatures.max():.0f}° / {temperatures.min():.0f}°" if len(temperatures) else "—"
+            rows.append(
+                f'<tr><th scope="row">{date_label}</th><td>{escape(conditions)}</td>'
+                f'<td>{high_low}</td><td>{escape(precip(total))}</td></tr>'
+            )
+        st.html(
+            '<table class="weather-days"><caption>Three-day outlook</caption>'
+            '<thead><tr><th scope="col">Day</th><th scope="col">Conditions</th>'
+            '<th scope="col">High / low (°C)</th><th scope="col">Precipitation</th></tr></thead>'
+            '<tbody>' + "".join(rows) + '</tbody></table>'
+        )
+        st.caption(f"Open-Meteo forecast · Conditions at {stamp(current['time'])}. Daily totals include snow as water.")
+        future = df[(df.time > now) & (df.time <= forecast_end)].copy()
         with st.expander("Hourly precipitation forecast"):
             chart(future.rename(columns={"precipitation":"value"}), "mm/h", "weather_courtenay", bars=True)
-        if future.freezing_level_height.notna().any():
-            st.caption("Forecast freezing level: "+num(future.freezing_level_height.min(),0,"m")+" to "+num(future.freezing_level_height.max(),0,"m")+" above sea level (3 days).")
+            if future.freezing_level_height.notna().any():
+                low = num(future.freezing_level_height.min(), 0, "m")
+                high = num(future.freezing_level_height.max(), 0, "m")
+                st.caption(f"Freezing level over the outlook period: {low} to {high} above sea level.")
     except Exception:
         st.warning("Weather forecast temporarily unavailable.")
 
@@ -586,12 +628,12 @@ def dashboard():
     with st.container(border=True,key="panel_weather"):
         heading("Courtenay · weather outlook")
         weather_panel(now)
-        st.caption("Modelled forecast, not measured precipitation.")
     with st.container(border=True,key="panel_sources"):
         heading("Official sources")
         st.markdown("**Alerts and emergency updates** · [CVRD emergency updates](https://www.comoxvalleyrd.ca/eoc) · [Environment Canada weather alerts](https://weather.gc.ca/warnings/index_e.html?prov=bc) · [BC River Forecast Centre](https://bcrfc.env.gov.bc.ca/warnings/)")
         st.markdown("**Data sources** · [BC Hydro hydrometric data](https://www.bchydro.com/info/res_hydromet/) · [CHS Comox 07965](https://tides.gc.ca/en/stations/07965) · [Open-Meteo forecasts](https://open-meteo.com/)")
-        st.caption("Auto-refreshes every 15 minutes while open. River and reservoir charts show 72 hours. The banner shows the newest available station observation; individual readings may be older. Independent monitoring, not an official warning or forecast. All times Pacific (UTC−7). Provisional observations may be revised; return levels are not safety thresholds. Check official notices for decisions. Not affiliated with the data providers.")
+        st.caption(f"Last checked {stamp(now)}. Auto-refreshes every 15 minutes while open.")
+        st.caption("River and reservoir charts show 72 hours. Breaks in the lines mean readings are missing. The banner shows the newest available station observation; individual readings may be older. Independent monitoring, not an official warning or forecast. All times Pacific (UTC−7). Provisional observations may be revised; return levels are not safety thresholds. Check official notices for decisions. Not affiliated with the data providers.")
         st.markdown("[Cumberland Matters](https://www.cumberlandmatters.com/)")
 
 dashboard()
