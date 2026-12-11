@@ -34,6 +34,7 @@ HYDRO_FIELDS = {
     "cmx": {"precipitation": slice(19, 37), "air_temperature": slice(37, None)},
     "cox": LEVEL_FIELD,
     "crt": LEVEL_FIELD,
+    "cgs": LEVEL_FIELD,
     "cgs2": LEVEL_FIELD,
     "puc2": RIVER_FIELDS,
     "tso": RIVER_FIELDS,
@@ -42,7 +43,7 @@ HYDRO_FIELDS = {
     "pud2": {**RIVER_FIELDS, "water_temperature": slice(54, None)},
 }
 PRIMARY = {
-    "cmx": "precipitation", "cox": "level", "crt": "level", "cgs2": "level",
+    "cmx": "precipitation", "cox": "level", "crt": "level", "cgs": "level", "cgs2": "level",
     "puc2": "discharge", "tso": "discharge", "brn": "discharge", "cru": "discharge",
     "pud2": "discharge", "dove": "discharge",
 }

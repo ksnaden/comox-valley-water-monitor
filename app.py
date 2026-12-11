@@ -628,7 +628,8 @@ def station_history(snapshot, now):
     stations = {
         "brn": "Browns River", "dove": "Dove Creek", "pud2": "Puntledge below diversion",
         "cru": "Cruickshank River", "puc2": "Lower Puntledge", "tso": "Tsolum River",
-        "cmx": "Comox Dam Forebay",
+        "cmx": "Comox Dam Forebay", "cgs": "Goose Spit · primary (08HB087)",
+        "cgs2": "Goose Spit 2 · auxiliary (08HBX87)",
     }
     fields = {
         "discharge": "Discharge", "level": "Water level", "air_temperature": "Air temperature",
@@ -636,7 +637,7 @@ def station_history(snapshot, now):
     }
     historical_ids = {
         "brn": "08HB025", "dove": "08HB075", "pud2": "08HB084",
-        "cru": "08HB074", "puc2": "08HB006", "tso": "08HB011",
+        "cru": "08HB074", "puc2": "08HB006", "tso": "08HB011", "cgs": "08HB087",
     }
     st.html('<div id="station-history"></div>')
     with st.expander("More station readings"):
@@ -657,7 +658,9 @@ def station_history(snapshot, now):
         unit = ds.MEASUREMENT_UNITS[field]
         st.metric(fields[field], num(row.value, 3 if unit == "m" else 1, unit))
         st.caption(f"Observed {stamp(row.time)} · {ds.reading_age(row.time, now).lower()}")
-        if field == "level":
+        if code in ("cgs", "cgs2"):
+            st.caption("Height above this gauge’s zero. Its relationship to the tide chart’s zero is unverified.")
+        elif field == "level":
             st.caption("Heights use this gauge’s reference level.")
         end = row.time
         start = end - pd.Timedelta(hours=hours)
@@ -676,14 +679,14 @@ def harbour_observations(snapshot, now):
         if row is not None:
             left, right = st.columns([1, 2])
             with left:
-                st.metric("Goose Spit 2", num(row.value, 3, "m"))
+                st.metric("Goose Spit 2 · auxiliary gauge", num(row.value, 3, "m"))
             with right:
                 end = row.time
                 start = end - pd.Timedelta(hours=hours)
                 st.caption("**Water level at the gauge (m)** · Past 72 hours")
                 chart(frame[frame.time >= start], "m", "cgs2", interval=5,
                       x_window=(start, end), latest_dot=True)
-        st.caption("BC Hydro / Water Survey of Canada · Goose Spit 2 (08HBX87). Its height reference has not been verified against the chart datum used for the tide predictions below.")
+        st.caption("BC Hydro / Water Survey of Canada · 08HBX87. Heights are measured from the gauge’s zero. Its relationship to the tide chart’s zero is unverified.")
 
 @st.fragment(run_every="15m")
 def dashboard():

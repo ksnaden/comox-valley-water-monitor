@@ -37,7 +37,7 @@ def watershed_svg(snapshot, now, stamp):
         ("tso", "Tsolum River", 286, 298, 278, 273, "end", "tsolum"),
         ("puc2", "Lower Puntledge", 118, 308, 108, 303, "end", "puntledge"),
         ("crt", "5th Street Bridge", 200, 377, 211, 374, "start", "courtenay-bridge"),
-        ("cgs2", "Goose Spit", 200, 430, 211, 427, "start", "goose-spit"),
+        ("cgs2", "Goose Spit 2", 200, 430, 211, 427, "start", "goose-spit"),
     )
     _, reservoir = ds.available_measurement(snapshot, "cox", now)
     reservoir_value = "Unavailable"
