@@ -97,7 +97,7 @@ def chart(df, unit, key, refs=(), bars=False, interval=None, markers=False, tide
     kwargs = dict(x=x, y=data.value, hovertemplate="%{x|%b %d %H:%M} PT<br>%{y:.3f} "+unit+"<extra></extra>")
     fig = go.Figure(go.Bar(**kwargs, marker_color=color) if bars else
                     go.Scatter(**kwargs, mode="markers" if markers else "lines", connectgaps=False,
-                               line=dict(color=color, width=2.2), marker=dict(color=color, size=7), fill=None if markers else "tozeroy", fillcolor="rgba(24,124,164,.08)"))
+                               line=dict(color=color, width=2.2), marker=dict(color=color, size=7), fill="tozeroy" if not markers and unit=="m³/s" else None, fillcolor="rgba(24,124,164,.08)"))
     if tide_points is not None and len(tide_points):
         fig.add_trace(go.Scatter(x=tide_points.time.dt.tz_localize(None), y=tide_points.value,
             mode="markers", marker=dict(color="#10394b",size=6),
