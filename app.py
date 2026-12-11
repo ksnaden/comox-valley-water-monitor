@@ -24,7 +24,7 @@ st.markdown("""
 <style>
 .block-container {max-width:1120px;padding-top:4rem;padding-bottom:1rem;}
 .stApp {background:#edf3f6;}
-[data-testid="stVerticalBlockBorderWrapper"], [data-testid="stVerticalBlockBorderWrapper"] > div {background:#fff;border:1px solid #b5c7cf;border-radius:12px;}
+[data-testid="stVerticalBlockBorderWrapper"], [class*="st-key-panel_"] {background:#fff;border:1px solid #b5c7cf;border-radius:12px;}
 [data-testid="stMetricValue"] {color:#086b98;font-weight:750;font-size:clamp(1.65rem,3vw,2.65rem);}
 [data-testid="stMetricLabel"] {font-size:.84rem;}
 .panel-heading {background:#10394b;color:white;padding:9px 12px;border-radius:7px;font-weight:750;font-size:.95rem;letter-spacing:.025em;text-transform:uppercase;}
@@ -141,7 +141,7 @@ def readings(code, now, refs=(), compact=False):
     names={"cox":"Comox Lake reservoir","puc2":"Puntledge River at Courtenay",
            "tso":"Tsolum River near Courtenay","crt":"Courtenay River · 5th Street Bridge"}
     name,unit,interval=ds.STATIONS[code]
-    with st.container(border=True):
+    with st.container(border=True,key="panel_"+code):
         heading(names[code])
         df,row=load_station(code,now)
         if df is None:
@@ -190,23 +190,26 @@ def readings(code, now, refs=(), compact=False):
             st.caption("Return flows are statistical reference values, not warnings.")
 
 def rain_panel(now):
-    with st.container(border=True):
+    with st.container(border=True,key="panel_rain"):
         heading("Precipitation at Comox Dam")
         df,row=load_station("cmx",now)
         if df is None: return
         l,r=st.columns([1,2])
         with l:
-            value,gap=ds.rain_total_info(df,24)
+            value,asof,flag=ds.rain_recent_valid(df,24)
             st.metric("Past 24 hours (rolling)",precip(value))
-            any_gaps=gap
+            if asof is not None and asof!=row.time:
+                st.caption("Total through "+stamp(asof)+"; newer counter readings need validation.")
+            any_flags=flag
             for n,label in [(48,"48 hours"),(168,"7 days")]:
-                value,gap=ds.rain_total_info(df,n)
-                any_gaps=any_gaps or gap
-                st.caption(f"{label}: {precip(value)}")
+                value,asof,flag=ds.rain_recent_valid(df,n)
+                any_flags=any_flags or flag
+                suffix=" · through "+stamp(asof) if asof is not None and asof!=row.time else ""
+                st.caption(f"{label}: {precip(value)}"+suffix)
             coverage=(row.time-df.time.min()).total_seconds()/86400
             st.caption(f"Available record: {coverage:.1f} days.")
-            if any_gaps:
-                st.caption("Some intermediate readings missing. Totals use measured cumulative counter endpoints; long gaps or observed resets suppress totals.")
+            if any_flags:
+                st.caption("Provisional totals: short gaps or small counter corrections may occur. Larger resets are excluded.")
         with r:
             days=[]
             observed=df.dropna(subset=["value"]).sort_values("time")
@@ -215,9 +218,16 @@ def rain_panel(now):
                 start=max(day,first)
                 end=min(day+pd.Timedelta(days=1),row.time)
                 value,gaps=ds.rain_between(df,start,end)
+                if value is None and day==row.time.floor("D"):
+                    recent=observed[(observed.time>=max(start,end-pd.Timedelta(hours=6)))&(observed.time<end)]
+                    for earlier in recent.time.sort_values(ascending=False):
+                        value,gaps=ds.rain_between(df,start,earlier)
+                        if value is not None:
+                            end=earlier
+                            break
                 if value is not None:
                     partial=start!=day or end!=day+pd.Timedelta(days=1)
-                    status=("Partial" if partial else "Complete")+(" · intermediate gaps" if gaps else "")
+                    status=("Partial through "+stamp(end) if partial else "Complete")+(" · provisional" if gaps else "")
                     days.append((day,value,status))
             st.caption("Daily precipitation totals (mm) · available days")
             if days:
@@ -231,7 +241,14 @@ def rain_panel(now):
                 st.plotly_chart(fig,use_container_width=True,key="rain_daily",config={"displayModeBar":False})
                 st.caption("Lighter bars are partial days. Totals use observed cumulative endpoints; missing boundaries or long gaps are omitted.")
             else: st.caption("No complete contiguous daily segments available.")
-        with st.expander("Detailed rainfall history"):
+        with st.expander("Detailed rainfall history & data quality"):
+            raw=df.dropna(subset=["value"]).copy()
+            raw["change_mm"]=raw.value.diff()
+            changes=raw[raw.change_mm<0].tail(10)
+            if len(changes):
+                st.caption("Recent downward counter changes (not negative rainfall):")
+                st.dataframe(changes[["time","value","change_mm"]],hide_index=True,use_container_width=True)
+            st.caption("Latest raw counter: "+num(row.value,0,"mm")+" at "+stamp(row.time))
             chart(window(ds.rain_series(df),row),"mm / 15 min","rain",bars=True,interval=15)
             selected=window(df,row).copy()
             valid=selected.dropna(subset=["value"])
@@ -288,7 +305,9 @@ def weather_panel(now):
         st.markdown("**Three-day outlook**")
         # Precipitation is accumulated over the preceding hour; assign midnight
         # precipitation to the previous local day. Temperatures are instantaneous.
-        for offset in range(3):
+        forecast_start = 1 if now.hour >= 18 else 0
+        forecast_end = pd.Timestamp(now).normalize()+pd.Timedelta(days=forecast_start+3)
+        for offset in range(forecast_start,forecast_start+3):
             day = now.date()+timedelta(days=offset)
             local = df[df.time.dt.date==day]
             rain = df[(df.time-pd.Timedelta(hours=1)).dt.date==day]
@@ -301,7 +320,7 @@ def weather_panel(now):
             z.write(f"{num(local.temperature_2m.max(),0,'°C')} / {num(local.temperature_2m.min(),0,'°C')}" if len(local) else "Unavailable")
             w.write(precip(total))
         st.caption("Daily high / low and modelled total precipitation. Today includes earlier modelled hours; precipitation includes snow water equivalent.")
-        future = df[(df.time>now)&(df.time<=now+timedelta(days=3))].copy()
+        future = df[(df.time>now)&(df.time<=forecast_end)].copy()
         chart(future.rename(columns={"precipitation":"value"}), "mm/h", "weather_courtenay", bars=True)
         if future.freezing_level_height.notna().any():
             st.caption("Forecast freezing level: "+num(future.freezing_level_height.min(),0,"m")+" to "+num(future.freezing_level_height.max(),0,"m")+" above sea level (3 days).")
@@ -323,12 +342,11 @@ def dashboard():
     arrow("Confluence")
     readings("crt",now,[(4.185,"10-year · 4.185 m")])
     arrow("Downstream to the estuary")
-    with st.container(border=True):
+    with st.container(border=True,key="panel_tides"):
         heading("Comox Harbour · predicted tides")
         try:
             hilo,continuous,fetched=tides(now.date().isoformat())
-            end=pd.Timestamp(now).normalize()+pd.Timedelta(days=3)
-            future=hilo[(hilo.time>=now)&(hilo.time<end)].copy()
+            end=pd.Timestamp(now).normalize()+pd.Timedelta(days=4)
             # Classify peaks and troughs relative to neighboring predicted extremes.
             classified=hilo.copy()
             classified["high"]=(classified.value>classified.value.shift(1))&(classified.value>classified.value.shift(-1))
@@ -342,10 +360,13 @@ def dashboard():
                     col.caption(stamp(first.time))
                 else:
                     col.metric("Next "+kind+" tide","Unavailable")
-            st.caption("Highest remaining predicted tide each day")
+            st.caption("Highest upcoming predicted tide on each of the next three tide dates")
             highs=classified[(classified.time>=now)&(classified.time<end)&classified.high]
-            for col,offset in zip(st.columns(3),range(3)):
-                day=now.date()+timedelta(days=offset)
+            dates=list(dict.fromkeys(highs.time.dt.date))[:3]
+            if dates:
+                end=pd.Timestamp(dates[-1],tz=ds.PT)+pd.Timedelta(days=1)
+            future=hilo[(hilo.time>=now)&(hilo.time<end)].copy()
+            for col,day in zip(st.columns(3),dates):
                 options=highs[highs.time.dt.date==day]
                 with col:
                     if len(options):
@@ -365,7 +386,7 @@ def dashboard():
         except Exception:
             st.warning("Tide predictions temporarily unavailable.")
         st.caption("Predicted astronomical tides only. Actual water levels can differ due to wind, pressure and storm surge. Not for navigation.")
-    with st.container(border=True):
+    with st.container(border=True,key="panel_weather"):
         heading("Courtenay · weather outlook")
         weather_panel(now)
         st.caption("Modelled forecast, not measured precipitation. Totals include rain and snow water equivalent.")
