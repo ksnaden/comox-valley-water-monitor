@@ -14,7 +14,7 @@ for photo, mime in [(Path(__file__).parent/"assets"/"comox-lake.png", "image/png
                     (Path(__file__).parent/"assets"/"comox-lake.jpg", "image/jpeg")]:
     if photo.is_file():
         encoded = base64.b64encode(photo.read_bytes()).decode("ascii")
-        hero_css = (".water-header { min-height:185px; display:flex; flex-direction:column; "
+        hero_css = (".water-header { min-height:135px; display:flex; flex-direction:column; "
                     "justify-content:center; background-image:linear-gradient(90deg, "
                     "rgba(12,38,54,.91), rgba(12,38,54,.35)),url(data:"
                     +mime+";base64,"+encoded+"); background-size:cover; "
@@ -22,39 +22,42 @@ for photo, mime in [(Path(__file__).parent/"assets"/"comox-lake.png", "image/png
         break
 st.markdown("""
 <style>
-.block-container {max-width:1120px;padding-top:4rem;padding-bottom:1rem;}
+.block-container {max-width:1120px;padding-top:3.8rem;padding-bottom:1rem;}
 .stApp {background:#edf3f6;}
 [data-testid="stVerticalBlockBorderWrapper"], [class*="st-key-panel_"] {background:#fff;border:1px solid #b5c7cf;border-radius:12px;}
 [data-testid="stMetricValue"] {color:#086b98;font-weight:750;font-size:clamp(1.65rem,3vw,2.65rem);}
 [data-testid="stMetricLabel"] {font-size:.84rem;}
-.panel-heading {background:#10394b;color:white;padding:9px 12px;border-radius:7px;font-weight:750;font-size:.95rem;letter-spacing:.025em;text-transform:uppercase;}
+.panel-heading {background:#10394b;color:white;padding:5px 10px;border-radius:5px;font-weight:750;font-size:.89rem;letter-spacing:.02em;text-transform:uppercase;line-height:1.3;}
 .flow-arrow {text-align:center;color:#17789a;font-size:.85rem;font-weight:650;margin:-3px 0;}
 .flow-split {display:grid;grid-template-columns:1fr 1fr;text-align:center;color:#17789a;font-size:.82rem;}
 .trend-pill {padding:7px 10px;background:#deeff3;border-radius:8px;color:#155d78;font-weight:650;font-size:.89rem;margin:5px 0;}
 .trend-pill.ref {background:#fff0d3;color:#85530b;}
 .water-header .brand {border-bottom:3px solid #e5c15a;width:fit-content;padding-bottom:4px;}
-.water-header .byline {font-size:.78rem;letter-spacing:.06em;margin-top:6px;}
+.water-header .byline {font-size:.72rem;letter-spacing:.06em;margin-top:3px;}
 @media(max-width:640px){.water-header{padding:16px}.flow-arrow{font-size:.78rem;}.panel-heading{font-size:.85rem;}}
-.water-header {background:#10394b;color:white;border-radius:12px;padding:24px;margin-bottom:16px;}
-.water-header h1 {color:white;font-size:clamp(1.65rem,4vw,2.7rem);margin:0;padding:.3rem 0;}
+.water-header {background:#10394b;color:white;border-radius:10px;padding:15px 21px;margin-bottom:0;}
+.water-header h1 {color:white;font-size:clamp(1.5rem,3.6vw,2.35rem);margin:0;padding:.15rem 0;line-height:1.2;}
 .water-header p {margin:0;color:#e4edf3;}
 .water-header .brand {font-size:1.22rem;letter-spacing:.075em;font-weight:800;color:#fff;}
 .water-header .brand a {color:#fff;text-decoration:none;}
 .water-header .brand a:hover {text-decoration:underline;}
 .water-header {margin-bottom:4px;}
 [data-testid="stCaptionContainer"],[data-testid="stCaptionContainer"] p {color:#50646d !important;line-height:1.35;}
-[class*="st-key-panel_"] [data-testid="stVerticalBlock"] {gap:.45rem;}
+[class*="st-key-panel_"] [data-testid="stVerticalBlock"] {gap:.3rem;}
+[data-testid="stMainBlockContainer"] > [data-testid="stVerticalBlock"] {gap:.55rem;}
+[class*="st-key-panel_"] [data-testid="stVerticalBlockBorderWrapper"] {padding:.55rem;}
+[class*="st-key-panel_"] [data-testid="stMarkdownContainer"] p {margin-bottom:.15rem;}
 [class*="st-key-panel_"] [data-testid="stMetric"] {gap:.12rem;}
 [class*="st-key-panel_"] [data-testid="stMetricValue"] {line-height:1.12;}
-.trend-pill {margin:1px 0;padding:5px 9px;}
+.trend-pill {margin:1px 0;padding:3px 8px;}
 .panel-heading {display:flex;align-items:center;gap:8px;}
 .bridge-icon {width:32px;height:20px;flex:none;}
 .flow-diagram {margin:-5px 0;color:#176f8a;}
 .flow-diagram svg {display:block;width:100%;height:26px;}
-.tributary-metrics {min-height:136px;}
+.tributary-metrics {min-height:112px;}
 .tributary-metrics .metric-main {font-size:clamp(1.5rem,3vw,2.5rem);font-weight:750;line-height:1.2;color:#086b98;margin:2px 0 7px;}
 .tributary-metrics .metric-detail {font-size:.82rem;color:#50646d;margin-top:5px;}
-.tide-card {background:#deeff3;border-radius:8px;padding:9px 8px;text-align:center;}
+.tide-card {background:#deeff3;border-radius:7px;padding:6px 5px;text-align:center;}
 .tide-card .tide-height {font-size:clamp(1.25rem,2.7vw,2.1rem);font-weight:750;color:#086b98;line-height:1.15;}
 .tide-card .tide-day {font-size:.85rem;font-weight:700;color:#10394b;}
 .tide-card .tide-time {font-size:.85rem;color:#435d69;}
@@ -69,11 +72,7 @@ st.markdown("""
 
 </div>
 """, unsafe_allow_html=True)
-st.caption("Independent information, not an official flood warning or forecast. All times Pacific (UTC−7).")
-st.markdown("[Official emergency updates](https://www.comoxvalleyrd.ca/eoc) · [Environment Canada weather alerts](https://weather.gc.ca/warnings/index_e.html?prov=bc) · [BC River Forecast Centre](https://bcrfc.env.gov.bc.ca/warnings/)")
-period = st.radio("Observation history", ["12 hours", "24 hours", "48 hours", "7 days"], index=1, horizontal=True)
-hours = {"12 hours": 12, "24 hours": 24, "48 hours": 48, "7 days": 168}[period]
-st.caption("Updates every 15 minutes while open · forecasts cached separately.")
+hours = 72  # Fixed rolling history; no observation-history control.
 
 @st.cache_data(ttl=900, show_spinner=False)
 def observations(station):
@@ -109,7 +108,7 @@ def stamp(t):
 def num(value, digits=1, unit=""):
     return "Unavailable" if value is None or pd.isna(value) else f"{value:,.{digits}f} {unit}".strip()
 
-def chart(df, unit, key, refs=(), bars=False, interval=None, markers=False, tide_points=None, height=190, daily=False, color="#187ca4", x_window=None, latest_dot=False):
+def chart(df, unit, key, refs=(), bars=False, interval=None, markers=False, tide_points=None, height=165, daily=False, color="#187ca4", x_window=None, latest_dot=False):
     data = df.copy()
     if interval and len(data):
         data = data.set_index("time").reindex(pd.date_range(data.time.min(), data.time.max(), freq=f"{interval}min")).rename_axis("time").reset_index()
@@ -129,12 +128,12 @@ def chart(df, unit, key, refs=(), bars=False, interval=None, markers=False, tide
             hovertemplate="%{x|%b %d %H:%M} PT<br>%{y:.3f} m<extra>High / low tide</extra>"))
     for level, label in refs:
         fig.add_hline(y=level, line_dash="dash", line_color="#b46e28", annotation_text=label, annotation_position="top left")
-    fig.update_layout(height=height, margin=dict(l=4,r=8,t=24,b=4), yaxis_title=unit,
+    fig.update_layout(height=height, margin=dict(l=4,r=12,t=18,b=4), yaxis_title=unit,
                       xaxis=dict(tickformat="%b %d" if daily else "%b %d<br>%H:%M"),
                       showlegend=False, hovermode="closest", template="plotly_white", yaxis=dict(rangemode="normal", fixedrange=False),
                       font=dict(color="#10394b"), paper_bgcolor="white", plot_bgcolor="#f2f7fa")
     if x_window is not None:
-        fig.update_xaxes(range=[pd.Timestamp(v).tz_localize(None) for v in x_window])
+        fig.update_xaxes(range=[pd.Timestamp(v).tz_localize(None) for v in x_window],dtick=12*60*60*1000)
     st.plotly_chart(fig, use_container_width=True, key=key, config={"displaylogo":False,"displayModeBar":False})
 
 def load_station(code, now):
@@ -205,10 +204,10 @@ def readings(code, now, refs=(), compact=False, shared_end=None):
                     pill(f"At or above {n} return flow ({v:g} m³/s)",True)
             if code=="puc2" and data.value.max()>0:
                 decline=(1-row.value/data.value.max())*100
-                pill(f"{decline:.0f}% below selected-period peak")
-            st.caption(f"Selected period maximum: {num(data.value.max(),3 if unit=='m' else 1,unit)}")
+                pill(f"{decline:.0f}% below 72h peak")
+            st.caption(f"72h peak: {num(data.value.max(),3 if unit=='m' else 1,unit)}")
         def graph():
-            st.caption("Recorded observations · "+unit)
+            st.caption("Past 72 hours · "+unit)
             chart(data,unit,code,refs=refs,interval=interval,color="#188278" if code=="tso" else "#187ca4",x_window=(chart_start,chart_end),latest_dot=True)
         if compact:
             older=df[(df.time<=row.time-pd.Timedelta(hours=1))&(df.time>=row.time-pd.Timedelta(hours=1,minutes=interval))]
@@ -223,9 +222,9 @@ def readings(code, now, refs=(), compact=False, shared_end=None):
                 note=f"At or above {max(crossed)[1]} return flow" if crossed else "Below 2-year return flow"
                 style=" ref" if crossed else ""
             else:
-                note=f"{(1-row.value/peak)*100:.0f}% below selected-period peak" if pd.notna(peak) and peak>0 and row.value<=peak else "Selected-period peak unavailable"
+                note=f"{(1-row.value/peak)*100:.0f}% below 72h peak" if pd.notna(peak) and peak>0 and row.value<=peak else "72h peak unavailable"
                 style=""
-            st.markdown(f'<div class="tributary-metrics"><div class="metric-main">{num(row.value,1,unit)}</div><div class="trend-pill">{trend}</div><div class="trend-pill{style}">{note}</div><div class="metric-detail">Selected period maximum: {num(peak,1,unit)}</div></div>',unsafe_allow_html=True)
+            st.markdown(f'<div class="tributary-metrics"><div class="metric-main">{num(row.value,1,unit)}</div><div class="trend-pill">{trend}</div><div class="trend-pill{style}">{note}</div><div class="metric-detail">72h peak: {num(peak,1,unit)}</div></div>',unsafe_allow_html=True)
             graph()
         else:
             l,r=st.columns([1,2])
@@ -285,7 +284,7 @@ def rain_panel(now):
                     marker_color=["#42a4bb" if x.startswith("Partial") else "#187ca4" for x in daily_df.coverage],
                     text=daily_df.value.map(lambda x:f"{x:.0f}"),textposition="outside",
                     customdata=daily_df.coverage,hovertemplate="%{x|%b %d}: %{y:.0f} mm (%{customdata})<extra></extra>"))
-                fig.update_layout(height=180,margin=dict(l=4,r=8,t=25,b=4),template="plotly_white",
+                fig.update_layout(height=155,margin=dict(l=4,r=8,t=22,b=4),template="plotly_white",
                     xaxis=dict(tickformat="%b %d"),yaxis=dict(rangemode="tozero"),paper_bgcolor="white",plot_bgcolor="#f2f7fa")
                 st.plotly_chart(fig,use_container_width=True,key="rain_daily",config={"displayModeBar":False})
                 st.caption("Lighter bars are partial days. Totals use observed cumulative endpoints; missing boundaries or long gaps are omitted.")
@@ -368,9 +367,10 @@ def weather_panel(now):
             y.write(weather_icon(code)+" "+condition(code))
             z.write(f"{num(local.temperature_2m.max(),0,'°C')} / {num(local.temperature_2m.min(),0,'°C')}" if len(local) else "Unavailable")
             w.write(precip(total))
-        st.caption("Daily high / low and modelled total precipitation. Today includes earlier modelled hours; precipitation includes snow water equivalent.")
+        st.caption("Daily high / low and total precipitation (including snow water equivalent). Today includes earlier modelled hours.")
         future = df[(df.time>now)&(df.time<=forecast_end)].copy()
-        chart(future.rename(columns={"precipitation":"value"}), "mm/h", "weather_courtenay", bars=True)
+        with st.expander("Hourly precipitation forecast"):
+            chart(future.rename(columns={"precipitation":"value"}), "mm/h", "weather_courtenay", bars=True)
         if future.freezing_level_height.notna().any():
             st.caption("Forecast freezing level: "+num(future.freezing_level_height.min(),0,"m")+" to "+num(future.freezing_level_height.max(),0,"m")+" above sea level (3 days).")
     except Exception:
@@ -379,7 +379,7 @@ def weather_panel(now):
 @st.fragment(run_every="15m")
 def dashboard():
     now=datetime.now(ds.PT)
-    st.caption(f"Last checked {stamp(now)} · station observation times vary.")
+    st.caption(f"Checked {stamp(now)} · 72-hour river and reservoir trends · auto-refresh every 15 min. Individual readings may be older.")
     rain_panel(now)
     readings("cox",now,[(135.33,"Free spill · 135.330 m")])
     st.markdown('<div class="flow-split"><div>↓ &nbsp; Reservoir outflow</div><div>Separate watershed</div></div>',unsafe_allow_html=True)
@@ -405,16 +405,16 @@ def dashboard():
             classified=hilo.copy()
             classified["high"]=(classified.value>classified.value.shift(1))&(classified.value>classified.value.shift(-1))
             classified["low"]=(classified.value<classified.value.shift(1))&(classified.value<classified.value.shift(-1))
-            c1,c2=st.columns(2)
-            for col,kind in [(c1,"high"),(c2,"low")]:
+            upcoming_labels=[]
+            for kind in ("high","low"):
                 upcoming=classified[(classified.time>=now)&classified[kind]]
                 if len(upcoming):
                     first=upcoming.iloc[0]
-                    col.metric("Next "+kind+" tide",num(first.value,3,"m"))
-                    col.caption(stamp(first.time))
+                    upcoming_labels.append(f"Next {kind}: {num(first.value,3,'m')} · {stamp(first.time)}")
                 else:
-                    col.metric("Next "+kind+" tide","Unavailable")
-            st.caption("Highest upcoming predicted tide on each of the next three tide dates")
+                    upcoming_labels.append(f"Next {kind}: unavailable")
+            st.caption(" | ".join(upcoming_labels))
+            st.caption("Highest upcoming tide · next three dates")
             highs=classified[(classified.time>=now)&(classified.time<end)&classified.high]
             dates=list(dict.fromkeys(highs.time.dt.date))[:3]
             if dates:
@@ -431,7 +431,7 @@ def dashboard():
                         st.markdown(f'<div class="tide-card"><div class="tide-day">{day_label}</div><div class="tide-time">{time_label}</div><div class="tide-height">{height_label}</div></div>',unsafe_allow_html=True)
                     else:
                         st.metric(day.strftime("%a %b %d"),"—")
-            st.caption(f"CHS station 07965 · retrieved {stamp(fetched)} · metres above chart datum.")
+            st.caption(f"CHS 07965 · retrieved {stamp(fetched)} · heights above chart datum.")
             if continuous is not None:
                 chart(continuous[(continuous.time>=now)&(continuous.time<end)],"m","tide",refs=[(4.77,"MHHW · 4.77 m")],tide_points=future)
             else:
@@ -445,13 +445,12 @@ def dashboard():
     with st.container(border=True,key="panel_weather"):
         heading("Courtenay · weather outlook")
         weather_panel(now)
-        st.caption("Modelled forecast, not measured precipitation. Totals include rain and snow water equivalent.")
-    st.markdown('<div class="panel-heading">Official emergency information</div>',unsafe_allow_html=True)
-    st.markdown("[Comox Valley Regional District emergency updates](https://www.comoxvalleyrd.ca/eoc) · [BC River Forecast Centre](https://bcrfc.env.gov.bc.ca/warnings/) · [Environment Canada alerts](https://weather.gc.ca/warnings/index_e.html?prov=bc)")
-    st.divider()
-    st.markdown("**Sources & limitations**")
-    st.markdown("[BC Hydro hydrometric data](https://www.bchydro.com/info/res_hydromet/) · [Canadian Hydrographic Service — Comox 07965](https://tides.gc.ca/en/stations/07965) · [Open-Meteo](https://open-meteo.com/)")
-    st.caption("Automated observations are provisional and may be revised. Return levels are reference values, not safety thresholds. Weather forecasts are estimates. Check official notices for decisions. This site is not affiliated with the data providers.")
-    st.markdown("[Cumberland Matters](https://www.cumberlandmatters.com/)")
+        st.caption("Modelled forecast, not measured precipitation.")
+    with st.container(border=True,key="panel_sources"):
+        heading("Official sources")
+        st.markdown("**Alerts and emergency updates** · [CVRD emergency updates](https://www.comoxvalleyrd.ca/eoc) · [Environment Canada weather alerts](https://weather.gc.ca/warnings/index_e.html?prov=bc) · [BC River Forecast Centre](https://bcrfc.env.gov.bc.ca/warnings/)")
+        st.markdown("**Data sources** · [BC Hydro hydrometric data](https://www.bchydro.com/info/res_hydromet/) · [CHS Comox 07965](https://tides.gc.ca/en/stations/07965) · [Open-Meteo forecasts](https://open-meteo.com/)")
+        st.caption("Independent monitoring, not an official warning or forecast. All times Pacific (UTC−7). Provisional observations may be revised; return levels are not safety thresholds. Check official notices for decisions. Not affiliated with the data providers.")
+        st.markdown("[Cumberland Matters](https://www.cumberlandmatters.com/)")
 
 dashboard()
