@@ -1,12 +1,16 @@
 """Cumberland Matters · Comox Valley Water Monitor."""
 from datetime import datetime, timedelta
 from pathlib import Path
+from html import escape
 import base64
 import math
 import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 import data_sources as ds
+
+WATER_BLUE = "#187ca4"
+WATER_FILL = "rgba(24,124,164,.15)"
 
 st.set_page_config(page_title="Comox Valley Water Monitor", page_icon="🌊", layout="wide")
 # Use the original local photograph, with a plain navy fallback.
@@ -58,6 +62,12 @@ st.markdown("""
 .station-metrics .metric-main {font-size:clamp(1.65rem,3.25vw,2.65rem);font-weight:750;line-height:1.18;color:#086b98;margin:0 0 4px;}
 .station-metrics .trend-pill {margin:0;padding:5px 9px;line-height:1.3;min-height:1.3em;}
 .station-metrics.compact {min-height:100px;}
+.rain-metrics {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:4px 0;}
+.rain-card {background:#deeff3;border:1px solid #c5dce5;border-radius:7px;padding:8px 5px;text-align:center;min-width:0;}
+.rain-card .rain-label {font-size:.78rem;font-weight:700;color:#10394b;}
+.rain-card .rain-value {font-size:clamp(1rem,1.8vw,1.45rem);font-weight:750;line-height:1.25;color:#086b98;margin:3px 0;}
+.rain-card .rain-value.unavailable {font-size:.82rem;overflow-wrap:anywhere;}
+.rain-card .rain-quality,.rain-card .rain-asof {font-size:.7rem;line-height:1.3;color:#435d69;margin-top:4px;}
 @media(max-width:640px){.station-metrics.compact{min-height:0;}.panel-heading .station-time{font-size:.68rem;}}
 
 .bridge-icon {width:32px;height:20px;flex:none;}
@@ -117,7 +127,7 @@ def stamp(t):
 def num(value, digits=1, unit=""):
     return "Unavailable" if value is None or pd.isna(value) else f"{value:,.{digits}f} {unit}".strip()
 
-def chart(df, unit, key, refs=(), bars=False, interval=None, markers=False, tide_points=None, height=165, daily=False, color="#187ca4", x_window=None, latest_dot=False):
+def chart(df, unit, key, refs=(), bars=False, interval=None, markers=False, tide_points=None, height=165, daily=False, color=WATER_BLUE, x_window=None, latest_dot=False):
     data = df.copy()
     if interval and len(data):
         data = data.set_index("time").reindex(pd.date_range(data.time.min(), data.time.max(), freq=f"{interval}min")).rename_axis("time").reset_index()
@@ -143,7 +153,7 @@ def chart(df, unit, key, refs=(), bars=False, interval=None, markers=False, tide
         fig=go.Figure(go.Scatter(**kwargs,mode="markers",marker=dict(color=color,size=7)))
     else:
         fig=go.Figure()
-        fillcolor="rgba(24,130,120,.15)" if key=="tso" else "rgba(24,124,164,.15)"
+        fillcolor=WATER_FILL
         groups=data.value.isna().cumsum()
         for _,segment in data[data.value.notna()].groupby(groups):
             sx=segment.time.dt.tz_localize(None)
@@ -190,7 +200,12 @@ def station_notice(row,now):
         return
     age=(now-row.time).total_seconds()/60
     if age>90:
-        st.warning(f"Readings delayed by {age/60:.1f} hours.")
+        total_minutes=int(round(age))
+        delay_hours,delay_minutes=divmod(total_minutes,60)
+        parts=[f"{delay_hours} {'hour' if delay_hours==1 else 'hours'}"] if delay_hours else []
+        if delay_minutes:
+            parts.append(f"{delay_minutes} {'minute' if delay_minutes==1 else 'minutes'}")
+        st.warning("Latest reading is "+" ".join(parts)+" old.")
     elif age< -5:
         st.warning("Observation time needs checking.")
 def window(df, row):
@@ -211,7 +226,7 @@ def pill(label, reference=False):
 
 def arrow(label, confluence=False):
     if confluence:
-        svg='<svg viewBox="0 0 600 30" preserveAspectRatio="none" aria-hidden="true"><path d="M150 1V10H300" stroke="#187ca4" stroke-width="2" fill="none" vector-effect="non-scaling-stroke"/><path d="M450 1V10H300V22" stroke="#188278" stroke-width="2" fill="none" vector-effect="non-scaling-stroke"/><path d="M295 21L300 29L305 21Z" fill="#176f8a"/></svg>'
+        svg=f'<svg viewBox="0 0 600 30" preserveAspectRatio="none" aria-hidden="true"><path d="M150 1V10H300" stroke="{WATER_BLUE}" stroke-width="2" fill="none" vector-effect="non-scaling-stroke"/><path d="M450 1V10H300V22" stroke="{WATER_BLUE}" stroke-width="2" fill="none" vector-effect="non-scaling-stroke"/><path d="M295 21L300 29L305 21Z" fill="{WATER_BLUE}"/></svg>'
         st.markdown(f'<div class="flow-diagram">{svg}</div><div class="flow-arrow">{label}</div>',unsafe_allow_html=True)
     else:
         st.markdown(f'<div class="flow-arrow">↓ &nbsp;{label}</div>',unsafe_allow_html=True)
@@ -277,7 +292,7 @@ def readings(code,now,refs=(),compact=False,shared_end=None):
             st.markdown(f'<div class="station-metrics{cls}"><div class="metric-main">{value}</div><div class="trend-pill{style}">{note}</div><div class="trend-pill">{trend}</div></div>',unsafe_allow_html=True)
         def graph():
             st.caption("Past 72 hours · "+unit)
-            chart(data,unit,code,refs=refs,interval=interval,color="#188278" if code=="tso" else "#187ca4",x_window=(chart_start,chart_end),latest_dot=True)
+            chart(data,unit,code,refs=refs,interval=interval,x_window=(chart_start,chart_end),latest_dot=True)
         if compact:
             metrics()
             graph()
@@ -300,19 +315,25 @@ def rain_panel(now):
         if df is None: return
         l,r=st.columns([1,2])
         with l:
-            value,asof,flag=ds.rain_recent_valid(df,24)
-            st.metric("Past 24 hours",precip(value))
-            if asof is not None and asof!=row.time:
-                st.caption("Total through "+stamp(asof))
-            any_flags=flag
-            for n,label in [(48,"48 hours"),(168,"7 days")]:
+            cards=[]
+            older_totals=[]
+            for n,label in [(24,"24h"),(48,"48h"),(168,"7d")]:
                 value,asof,flag=ds.rain_recent_valid(df,n)
-                any_flags=any_flags or flag
-                suffix=" · through "+stamp(asof) if asof is not None and asof!=row.time else ""
-                st.caption(f"{label}: {precip(value)}"+suffix)
+                available=value is not None and pd.notna(value)
+                quality='<div class="rain-quality">Gaps or corrections</div>' if available and flag else ""
+                when=""
+                if available and asof is not None and asof<row.time:
+                    date=asof.strftime("%b %d")
+                    clock=asof.strftime("%I:%M %p PT").lstrip("0")
+                    when=f'<div class="rain-asof">As of {date}<br>{clock}</div>'
+                    older_totals.append("7-day" if n==168 else f"{n}-hour")
+                state="" if available else " unavailable"
+                cards.append(f'<div class="rain-card"><div class="rain-label">{label}</div><div class="rain-value{state}">{escape(precip(value))}</div>{quality}{when}</div>')
+            st.html('<div class="rain-metrics">'+"".join(cards)+'</div>')
+            if older_totals:
+                subject=" and ".join(older_totals)+(" total is" if len(older_totals)==1 else " totals are")
+                st.caption(subject+" older because newer periods failed data checks. See details below.")
             coverage=(row.time-df.time.min()).total_seconds()/86400
-            if any_flags:
-                st.caption("Preliminary rainfall totals.")
         with r:
             days=[]
             observed=df.dropna(subset=["value"]).sort_values("time")
@@ -346,6 +367,7 @@ def rain_panel(now):
             else: st.caption("Daily rainfall totals unavailable.")
         with st.expander("Detailed rainfall history & data quality"):
             st.caption(f"Available record: {coverage:.1f} days. Totals use observed cumulative endpoints; missing boundaries, long gaps or larger resets are excluded. Small counter corrections may affect provisional totals.")
+            st.caption("An older total uses the latest valid period within six hours of the station reading. Newer periods may be excluded for missing boundary readings, long gaps, counter resets or too many small counter corrections.")
             raw=df.dropna(subset=["value"]).copy()
             raw["change_mm"]=raw.value.diff()
             changes=raw[raw.change_mm<0].tail(10)
@@ -542,3 +564,4 @@ def dashboard():
         st.markdown("[Cumberland Matters](https://www.cumberlandmatters.com/)")
 
 dashboard()
+
