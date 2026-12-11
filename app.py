@@ -10,7 +10,7 @@ import data_sources as ds
 st.set_page_config(page_title="Comox Valley Water Monitor", page_icon="🌊", layout="wide")
 # Use the original local photograph, with a plain navy fallback.
 hero_css = ""
-for photo, mime in [(Path(__file__).parent/"6317.png", "image/png"),
+for photo, mime in [(Path(__file__).parent/"assets"/"comox-lake.png", "image/png"),
                     (Path(__file__).parent/"assets"/"comox-lake.jpg", "image/jpeg")]:
     if photo.is_file():
         encoded = base64.b64encode(photo.read_bytes()).decode("ascii")
