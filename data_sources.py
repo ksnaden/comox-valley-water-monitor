@@ -1,4 +1,5 @@
 """Independent Comox Valley Water Monitor data adapters."""
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone, timedelta
 import re
 import pandas as pd
@@ -9,7 +10,9 @@ PT = timezone(timedelta(hours=-7), name="PCT")
 HYDRO = "https://www.bchydro.com/info/res_hydromet/data/"
 CHS = "https://api-iwls.dfo-mpo.gc.ca/api/v1"
 METEO = "https://api.open-meteo.com/v1/forecast"
+DOVE_FLOW = "https://api.weather.gc.ca/collections/hydrometric-realtime/items"
 
+# These primary series also define the existing archive's on-disk format.
 STATIONS = {
     "cmx": ("Comox Dam precipitation", "mm", 15),
     "cox": ("Comox Lake reservoir", "m", 5),
@@ -17,6 +20,40 @@ STATIONS = {
     "tso": ("Tsolum River discharge", "m³/s", 5),
     "crt": ("Courtenay River · 5th Street Bridge", "m", 5),
 }
+MEASUREMENT_UNITS = {
+    "precipitation": "mm",
+    "level": "m",
+    "discharge": "m³/s",
+    "air_temperature": "°C",
+    "water_temperature": "°C",
+}
+RIVER_FIELDS = {"level": slice(19, 37), "discharge": slice(37, 54)}
+LEVEL_FIELD = {"level": slice(19, 37)}
+# BC Hydro pads empty fields; the widths differ between the climate and river layouts.
+HYDRO_FIELDS = {
+    "cmx": {"precipitation": slice(19, 37), "air_temperature": slice(37, None)},
+    "cox": LEVEL_FIELD,
+    "crt": LEVEL_FIELD,
+    "cgs2": LEVEL_FIELD,
+    "puc2": RIVER_FIELDS,
+    "tso": RIVER_FIELDS,
+    "brn": RIVER_FIELDS,
+    "cru": RIVER_FIELDS,
+    "pud2": {**RIVER_FIELDS, "water_temperature": slice(54, None)},
+}
+PRIMARY = {
+    "cmx": "precipitation", "cox": "level", "crt": "level", "cgs2": "level",
+    "puc2": "discharge", "tso": "discharge", "brn": "discharge", "cru": "discharge",
+    "pud2": "discharge", "dove": "discharge",
+}
+SOURCE_ZONES = {
+    "PCT": PT,
+    "PDT": timezone(timedelta(hours=-7)),
+    "PST": timezone(timedelta(hours=-8)),
+    "UTC": timezone.utc,
+}
+HYDRO_DATE = re.compile(r"^\d{4}/\d{2}/\d{2} \d{2}:\d{2}:\d{2}")
+HYDRO_ZONE = re.compile(r"\((PCT|PDT|PST|UTC)\)")
 LOCATIONS = {
     "Courtenay": (49.684, -124.990),
 }
@@ -34,29 +71,136 @@ def number(raw):
     except ValueError:
         return float("nan")
 
-def parse_hydro(raw, station):
-    """Preserve blank water-level fields; never confuse stage with discharge."""
-    if "(PCT)" not in raw:
+def parse_hydro_fields(raw, station):
+    """Read fixed-width fields and keep the first valid reading for each timestamp and field."""
+    fields = HYDRO_FIELDS[station]
+    zone = HYDRO_ZONE.search(raw)
+    if zone is None:
         raise ValueError("Unexpected feed time-zone label; verify before displaying.")
+    source_tz = SOURCE_ZONES[zone[1]]
     rows = []
     for line in raw.splitlines():
-        if not re.match(r"^\d{4}/\d{2}/\d{2} \d{2}:\d{2}:\d{2}", line):
+        if not HYDRO_DATE.match(line):
             continue
-        stamp = datetime.strptime(line[:19], "%Y/%m/%d %H:%M:%S").replace(tzinfo=PT)
-        value = number(line[37:] if station in ("puc2", "tso") else line[19:37])
-        rows.append((stamp, value))
+        stamp = datetime.strptime(line[:19], "%Y/%m/%d %H:%M:%S")
+        stamp = stamp.replace(tzinfo=source_tz).astimezone(PT)
+        rows.append((stamp, *(number(line[span]) for span in fields.values())))
     if not rows:
         raise ValueError("No timestamped observations returned")
-    df = pd.DataFrame(rows, columns=["time", "value"]).drop_duplicates("time").sort_values("time")
-    if not df.value.notna().any():
+    return pd.DataFrame(rows, columns=["time", *fields]).groupby("time", as_index=False).first()
+
+def field_series(frame, field):
+    return frame[["time", field]].rename(columns={field: "value"})
+
+def parse_hydro(raw, station):
+    """Keep the legacy primary series used by the archive collector."""
+    series = field_series(parse_hydro_fields(raw, station), PRIMARY[station])
+    if series.value.isna().all():
         raise ValueError("No valid observations returned")
-    return df.reset_index(drop=True)
+    return series
 
 def hydro(station):
     return parse_hydro(get(HYDRO + station + ".txt").text, station)
 
+def dove_observations(start, end):
+    """Read the federal gauge's UTC observations for the same window as the BC Hydro charts."""
+    def utc_iso(stamp):
+        return pd.Timestamp(stamp).tz_convert("UTC").strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    payload = get(DOVE_FLOW, {
+        "STATION_NUMBER": "08HB075", "datetime": f"{utc_iso(start)}/{utc_iso(end)}",
+        "limit": 2000,
+    }).json()
+    records = [item["properties"] for item in payload.get("features", [])]
+    if not records:
+        return {}
+    data = pd.DataFrame({
+        "time": pd.to_datetime([row["DATETIME"] for row in records], utc=True).tz_convert(PT),
+        "level": pd.to_numeric([row.get("LEVEL") for row in records], errors="coerce"),
+        "discharge": pd.to_numeric([row.get("DISCHARGE") for row in records], errors="coerce"),
+    }).groupby("time", as_index=False).first()
+    return {key: field_series(data, key) for key in ("level", "discharge")}
+
+def watershed_observations(now):
+    """Fetch each monitored site once; retain archived primary observations if the live feed fails."""
+    def load(station):
+        if station == "dove":
+            try:
+                return dove_observations(now - timedelta(days=4), now)
+            except (requests.RequestException, ValueError, KeyError, TypeError):
+                return {}
+        try:
+            raw = get(HYDRO + station + ".txt").text
+            frame = parse_hydro_fields(raw, station)
+            fields = {field: field_series(frame, field) for field in HYDRO_FIELDS[station]}
+        except (requests.RequestException, ValueError):
+            fields = {}
+        if station in STATIONS:
+            try:
+                archive = archived_observations(station)
+            except (requests.RequestException, ValueError, KeyError, AttributeError):
+                archive = None
+            if archive is not None:
+                primary = PRIMARY[station]
+                fields[primary] = combine_observations(archive, fields.get(primary))
+        return fields
+
+    stations = [*HYDRO_FIELDS, "dove"]
+    with ThreadPoolExecutor(max_workers=5) as workers:
+        return dict(zip(stations, workers.map(load, stations)))
+
 def latest(df):
     return df.dropna(subset=["value"]).iloc[-1]
+
+def available_measurement(snapshot, station, now, field=None):
+    frame = snapshot.get(station, {}).get(field or PRIMARY[station])
+    if frame is None:
+        return None, None
+    frame = frame[frame.time <= now + timedelta(minutes=5)]
+    valid = frame.dropna(subset=["value"])
+    return (frame, valid.iloc[-1]) if not valid.empty else (None, None)
+
+def reading_age(observed, now):
+    age_minutes = round((now - observed).total_seconds() / 60)
+    if age_minutes >= 24 * 60:
+        date = "yesterday" if (now.date() - observed.date()).days == 1 else observed.strftime("%b %d")
+        clock = observed.strftime("%I:%M %p PT").lstrip("0")
+        return f"Last reading {date} at {clock}"
+    if age_minutes <= 0:
+        return "Latest reading just now"
+    hours, minutes = divmod(age_minutes, 60)
+    parts = []
+    if hours:
+        parts.append(f"{hours} {'hour' if hours == 1 else 'hours'}")
+    if minutes:
+        parts.append(f"{minutes} {'minute' if minutes == 1 else 'minutes'}")
+    return "Last reading " + " ".join(parts) + " ago"
+
+def comparable_discharge(puntledge, tsolum):
+    """Sum live discharge only where both gauges reported at exactly the same instant."""
+    valid_puntledge = puntledge.dropna(subset=["value"])
+    valid_tsolum = tsolum.dropna(subset=["value"])
+    pairs = valid_puntledge.merge(valid_tsolum, on="time", validate="one_to_one").sort_values("time")
+    return pairs[["time"]].assign(value=pairs.value_x + pairs.value_y)
+
+def change_since(frame, row, hours, interval):
+    target = row.time - pd.Timedelta(hours=hours)
+    before = frame[(frame.time <= target) & (frame.time >= target - pd.Timedelta(minutes=interval))]
+    valid = before.dropna(subset=["value"])
+    if valid.empty:
+        return None
+    previous = valid.iloc[-1]
+    return row.value - previous.value, previous.time == target
+
+def add_plot_gaps(frame, interval):
+    """Keep off-grid source readings and insert a visible break across missed intervals."""
+    step = pd.Timedelta(minutes=interval)
+    times = frame.time.shift() + step
+    missing = times[frame.time > times]
+    if missing.empty:
+        return frame
+    return pd.concat([frame, pd.DataFrame({"time": missing, "value": float("nan")})],
+                     ignore_index=True).sort_values("time")
 
 def rain_between(df, start, end):
     """Difference of a cumulative counter between exact observed endpoints.
@@ -168,3 +312,4 @@ def rain_recent_valid(df, hours, max_age_hours=6):
         if value is not None:
             return value, stamp, provisional
     return None, None, True
+
