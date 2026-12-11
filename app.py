@@ -29,7 +29,12 @@ st.caption("Sources refresh when the dashboard is open. Observation cache: 15 mi
 
 @st.cache_data(ttl=900, show_spinner=False)
 def observations(station):
-    return ds.hydro(station)
+    live = ds.hydro(station)
+    try:
+        archive = ds.archived_observations(station)
+    except Exception:
+        archive = None
+    return ds.combine_observations(archive, live) if archive is not None else live
 
 @st.cache_data(ttl=3600, show_spinner=False)
 def weather(location):
@@ -57,7 +62,7 @@ def stamp(t):
 def num(value, digits=1, unit=""):
     return "Unavailable" if value is None or pd.isna(value) else f"{value:,.{digits}f} {unit}".strip()
 
-def chart(df, unit, key, refs=(), bars=False, interval=None, markers=False):
+def chart(df, unit, key, refs=(), bars=False, interval=None, markers=False, tide_points=None):
     data = df.copy()
     if interval and len(data):
         data = data.set_index("time").reindex(pd.date_range(data.time.min(), data.time.max(), freq=f"{interval}min")).rename_axis("time").reset_index()
@@ -66,6 +71,10 @@ def chart(df, unit, key, refs=(), bars=False, interval=None, markers=False):
     fig = go.Figure(go.Bar(**kwargs, marker_color="#2686bd") if bars else
                     go.Scatter(**kwargs, mode="markers" if markers else "lines", connectgaps=False,
                                line=dict(color="#2175a5", width=2.2), marker=dict(color="#2175a5", size=7)))
+    if tide_points is not None and len(tide_points):
+        fig.add_trace(go.Scatter(x=tide_points.time.dt.tz_localize(None), y=tide_points.value,
+            mode="markers", marker=dict(color="#10394b",size=6),
+            hovertemplate="%{x|%b %d %H:%M} PT<br>%{y:.3f} m<extra>High / low tide</extra>"))
     for level, label in refs:
         fig.add_hline(y=level, line_dash="dash", line_color="#b46e28", annotation_text=label, annotation_position="top left")
     fig.update_layout(height=275, margin=dict(l=4,r=8,t=28,b=4), yaxis_title=unit,
@@ -100,6 +109,11 @@ def river(code, now, refs=()):
         return
     data = window(df, row)
     st.metric("Latest reading", num(row.value, 3 if unit=="m" else 1, unit))
+    earlier = df[(df.time <= row.time-pd.Timedelta(hours=1)) & (df.time >= row.time-pd.Timedelta(hours=1,minutes=interval))]
+    if len(earlier) and earlier.value.notna().any():
+        change = row.value-ds.latest(earlier).value
+        trend = "Rising" if change>0 else "Falling" if change<0 else "Steady"
+        st.caption(f"{trend} · {change*100:+.1f} cm in about one hour" if unit=="m" else f"{trend} · {change:+.1f} m³/s in about one hour")
     st.caption(f"Selected period maximum: {num(data.value.max(), 3 if unit=='m' else 1, unit)}")
     if code == "cox":
         difference = (135.33-row.value)*100
@@ -129,34 +143,78 @@ def forecast_sum(df, now, n):
     s = df[(df.time>start)&(df.time<=end)].precipitation
     return s.sum() if len(s)==n and s.notna().all() else None
 
-def weather_panel(location, now, key):
-    st.markdown(f"**{location}**")
+def precip(value):
+    if value is None or pd.isna(value):
+        return "Unavailable"
+    return "<1 mm" if 0 < value < 1 else f"{value:.0f} mm"
+
+def weather_icon(code):
+    if code==0: return "☀️"
+    if code in (1,2): return "⛅"
+    if code==3: return "☁️"
+    if code in (45,48): return "🌫️"
+    if code in (51,53,55,56,57,61,63,65,66,67,80,81,82): return "🌧️"
+    if code in (71,73,75,77,85,86): return "❄️"
+    if code in (95,96,99): return "⛈️"
+    return "—"
+
+def weather_panel(now):
     try:
-        (current, df), fetched = weather(location)
-        st.caption(f"Modelled conditions: {stamp(current['time'])} · retrieved {stamp(fetched)}")
-        st.metric(condition(current.get("weather_code")), num(current.get("temperature_2m"),1,"°C"))
-        c1,c2 = st.columns(2)
-        c1.metric("Next 24h precipitation", num(forecast_sum(df,now,24),1,"mm"))
-        c2.metric("Next 48h precipitation", num(forecast_sum(df,now,48),1,"mm"))
-        st.caption(f"Modelled recent precipitation: {num(current.get('precipitation'),1,'mm')} · wind: {num(current.get('wind_speed_10m'),1,'km/h')}")
+        (current, df), fetched = weather("Courtenay")
+        st.caption(f"Open-Meteo modelled conditions: {stamp(current['time'])} · retrieved {stamp(fetched)}")
+        a,b,c = st.columns(3)
+        code = current.get("weather_code")
+        a.metric(weather_icon(code)+" "+condition(code), num(current.get("temperature_2m"),0,"°C"))
+        b.metric("Next 24h precipitation", precip(forecast_sum(df,now,24)))
+        c.metric("Next 48h precipitation", precip(forecast_sum(df,now,48)))
+        st.caption(f"Recent modelled precipitation: {precip(current.get('precipitation'))} · wind: {num(current.get('wind_speed_10m'),0,'km/h')}")
+        st.markdown("**Seven-day forecast**")
+        # Precipitation is accumulated over the preceding hour; assign midnight
+        # precipitation to the previous local day. Temperatures are instantaneous.
+        for offset in range(7):
+            day = now.date()+timedelta(days=offset)
+            local = df[df.time.dt.date==day]
+            rain = df[(df.time-pd.Timedelta(hours=1)).dt.date==day]
+            total = rain.precipitation.sum() if len(rain)==24 and rain.precipitation.notna().all() else None
+            codes = pd.concat([local.weather_code,rain.weather_code]).dropna()
+            code = int(codes.max()) if len(codes) else None
+            x,y,z,w=st.columns([1.3,1.3,1.5,1])
+            x.markdown("**"+("Today" if offset==0 else day.strftime("%a %b %d"))+"**")
+            y.write(weather_icon(code)+" "+condition(code))
+            z.write(f"{num(local.temperature_2m.max(),0,'°C')} / {num(local.temperature_2m.min(),0,'°C')}" if len(local) else "Unavailable")
+            w.write(precip(total))
+        st.caption("Daily high / low and modelled total precipitation. Today includes earlier modelled hours; precipitation includes snow water equivalent.")
         future = df[(df.time>now)&(df.time<=now+timedelta(days=7))].copy()
-        chart(future.rename(columns={"precipitation":"value"}), "mm/h", key, bars=True)
-        if "freezing_level_height" in future and future.freezing_level_height.notna().any():
-            st.caption("Forecast freezing level range: "+num(future.freezing_level_height.min(),0,"m")+" to "+num(future.freezing_level_height.max(),0,"m")+" above sea level (7 days).")
+        chart(future.rename(columns={"precipitation":"value"}), "mm/h", "weather_courtenay", bars=True)
+        if future.freezing_level_height.notna().any():
+            st.caption("Forecast freezing level: "+num(future.freezing_level_height.min(),0,"m")+" to "+num(future.freezing_level_height.max(),0,"m")+" above sea level (7 days).")
     except Exception:
         st.warning("Weather forecast temporarily unavailable.")
+
+def summary(now):
+    st.subheader("At a glance")
+    cols = st.columns(3)
+    for i,(code,label) in enumerate([("cmx","24h measured precipitation"),("cox","Comox Lake reservoir"),("crt","5th Street Bridge"),("puc2","Puntledge discharge"),("tso","Tsolum discharge")]):
+        with cols[i%3]:
+            try:
+                df=observations(code)
+                row=ds.latest(df)
+                value=precip(ds.rain_total(df,24)) if code=="cmx" else num(row.value,3 if ds.STATIONS[code][1]=="m" else 0,ds.STATIONS[code][1])
+                st.metric(label,value)
+                age=(now-row.time).total_seconds()/60
+                st.caption(stamp(row.time)+(" · delayed" if age>90 else " · check timestamp" if age< -5 else ""))
+            except Exception:
+                st.metric(label,"Unavailable")
 
 @st.fragment(run_every="15m")
 def dashboard():
     now = datetime.now(ds.PT)
     st.caption(f"Dashboard checked {stamp(now)}. Individual readings may be older.")
-    st.subheader("Weather & forecast")
-    st.caption("Open-Meteo model output, not a measured rain gauge. Upstream point forecast is not an average across the watershed.")
-    left,right=st.columns(2)
-    with left:
-        weather_panel("Cumberland",now,"weather_cumberland")
-    with right:
-        weather_panel("Cruickshank River near mouth",now,"weather_upstream")
+    summary(now)
+    st.divider()
+    st.subheader("Courtenay weather & forecast")
+    st.caption("Open-Meteo model output, not a measured rain gauge.")
+    weather_panel(now)
     st.caption("Forecast totals cover complete hourly intervals, beginning at the next hour. Total precipitation includes rain and snow water equivalent.")
     st.divider()
     st.subheader("Measured precipitation · Comox Dam")
@@ -165,9 +223,17 @@ def dashboard():
         cols=st.columns(3)
         for col,n,label in zip(cols,[24,48,168],["24 hours","48 hours","7 days"]):
             col.metric(label,num(ds.rain_total(df,n),0,"mm"))
-        st.caption("Rolling totals end at the latest observation. Missing intervals or counter resets suppress incomplete totals.")
+        coverage=(row.time-df.time.min()).total_seconds()/86400
+        st.caption(f"Available history: {coverage:.1f} days between first and latest readings. Gaps or counter resets suppress incomplete rolling totals.")
         increments=ds.rain_series(df)
         chart(window(increments,row),"mm / 15 min","rain",bars=True,interval=15)
+        selected=window(df,row).copy()
+        if len(selected)>1 and selected.value.notna().all() and (selected.time.diff().dropna()==pd.Timedelta(minutes=15)).all() and (selected.value.diff().dropna()>=0).all():
+            selected["value"]=selected.value-selected.value.iloc[0]
+            st.markdown("**Accumulated precipitation over available selected history**")
+            chart(selected,"mm","rain_cumulative",interval=15)
+        else:
+            st.caption("Accumulated precipitation chart unavailable: incomplete readings or counter reset.")
     st.divider()
     river("cox",now,[(135.33,"Free spill · 135.330 m")])
     st.divider()
@@ -201,7 +267,7 @@ def dashboard():
                 col.metric("Next "+kind+" tide","Unavailable")
         st.caption(f"CHS station 07965 · retrieved {stamp(fetched)} · metres above chart datum.")
         if continuous is not None:
-            chart(continuous[(continuous.time>=now)&(continuous.time<=now+timedelta(days=7))],"m","tide")
+            chart(continuous[(continuous.time>=now)&(continuous.time<=now+timedelta(days=7))],"m","tide",tide_points=future)
         else:
             st.info("Continuous predictions unavailable; showing predicted high/low points only.")
             chart(future,"m","tide_hilo",markers=True)
