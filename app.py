@@ -124,8 +124,8 @@ st.markdown("""
 hours = 72  # Fixed rolling history; no observation-history control.
 
 @st.cache_data(ttl=900, show_spinner=False)
-def observations(_now):
-    return ds.watershed_observations(_now)
+def observations(_now, stations):
+    return ds.watershed_observations(_now, stations)
 
 @st.cache_data(ttl=3600, show_spinner=False)
 def weather(location):
@@ -691,7 +691,7 @@ def harbour_observations(snapshot, now):
 @st.fragment(run_every="15m")
 def dashboard():
     now=datetime.now(ds.PT)
-    snapshot = observations(now)
+    snapshot = observations(now, ds.WATERSHED_STATIONS)
     # Keep the banner inside the refreshing fragment so the timestamp updates
     # with the observations. Forecast and tide times must not set this label.
     observation_times=[]

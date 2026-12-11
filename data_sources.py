@@ -42,6 +42,7 @@ HYDRO_FIELDS = {
     "cru": RIVER_FIELDS,
     "pud2": {**RIVER_FIELDS, "water_temperature": slice(54, None)},
 }
+WATERSHED_STATIONS = (*HYDRO_FIELDS, "dove")
 PRIMARY = {
     "cmx": "precipitation", "cox": "level", "crt": "level", "cgs": "level", "cgs2": "level",
     "puc2": "discharge", "tso": "discharge", "brn": "discharge", "cru": "discharge",
@@ -122,7 +123,7 @@ def dove_observations(start, end):
     }).groupby("time", as_index=False).first()
     return {key: field_series(data, key) for key in ("level", "discharge")}
 
-def watershed_observations(now):
+def watershed_observations(now, stations=WATERSHED_STATIONS):
     """Fetch each monitored site once; retain archived primary observations if the live feed fails."""
     def load(station):
         if station == "dove":
@@ -146,7 +147,6 @@ def watershed_observations(now):
                 fields[primary] = combine_observations(archive, fields.get(primary))
         return fields
 
-    stations = [*HYDRO_FIELDS, "dove"]
     with ThreadPoolExecutor(max_workers=5) as workers:
         return dict(zip(stations, workers.map(load, stations)))
 
