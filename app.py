@@ -182,14 +182,22 @@ def chart(df, unit, key, refs=(), bars=False, interval=None, markers=False, tide
         fig.add_trace(go.Scatter(x=tide_points.time.dt.tz_localize(None), y=tide_points.value,
             mode="markers", marker=dict(color="#10394b",size=6),
             hovertemplate="%{x|%b %d %H:%M} PT<br>%{y:.3f} m<extra>High / low tide</extra>"))
-    # Give nearby Tsolum thresholds different horizontal label positions.
-    tsolum_positions = {"2-year": "top left", "5-year": "top", "10-year": "top right"}
+    # Center each Tsolum label on its own line so nearby lines cannot be mistaken for it.
+    tsolum_positions = {"2-year": (0.02, "left"), "5-year": (0.5, "center"), "10-year": (0.98, "right")}
     for level, label in refs:
-        position = tsolum_positions.get(label, "top left") if key == "tso" else "top left"
-        fig.add_hline(
-            y=level, line_dash="dash", line_color="#b46e28",
-            annotation_text=label, annotation_position=position,
-        )
+        if key == "tso" and label in tsolum_positions:
+            label_x, anchor = tsolum_positions[label]
+            fig.add_hline(y=level, line_dash="dash", line_color="#b46e28")
+            fig.add_annotation(
+                text=label, xref="paper", x=label_x, yref="y", y=level,
+                xanchor=anchor, yanchor="middle", showarrow=False,
+                bgcolor="#f2f7fa", borderpad=1, font=dict(color="#85530b", size=11),
+            )
+        else:
+            fig.add_hline(
+                y=level, line_dash="dash", line_color="#b46e28",
+                annotation_text=label, annotation_position="top left",
+            )
     fig.update_layout(height=height, margin=dict(l=4,r=72 if show_elevation_label else 12,t=18,b=4),
                       yaxis_title=None if key in ds.STATIONS else unit,
                       xaxis=dict(tickformat="%b %d" if daily else "%b %d<br>%H:%M"),
