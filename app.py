@@ -67,7 +67,7 @@ st.markdown("""
 .rain-card .rain-label {font-size:.78rem;font-weight:700;color:#10394b;}
 .rain-card .rain-value {font-size:clamp(1rem,1.8vw,1.45rem);font-weight:750;line-height:1.25;color:#086b98;margin:3px 0;}
 .rain-card .rain-value.unavailable {font-size:.82rem;overflow-wrap:anywhere;}
-.rain-card .rain-quality,.rain-card .rain-asof {font-size:.7rem;line-height:1.3;color:#435d69;margin-top:4px;}
+.rain-card .rain-asof {font-size:.7rem;line-height:1.3;color:#435d69;margin-top:4px;}
 @media(max-width:640px){.station-metrics.compact{min-height:0;}.panel-heading .station-time{font-size:.68rem;}}
 
 .bridge-icon {width:32px;height:20px;flex:none;}
@@ -208,9 +208,6 @@ def station_notice(row,now):
         st.warning("Latest reading is "+" ".join(parts)+" old.")
     elif age< -5:
         st.warning("Observation time needs checking.")
-def window(df, row):
-    return df[(df.time >= row.time-pd.Timedelta(hours=hours)) & (df.time <= row.time)]
-
 def heading(label, bridge=False, observed=None):
     icon = ('<svg class="bridge-icon" viewBox="0 0 48 25" aria-hidden="true" fill="none" stroke="#9dd9c8" stroke-width="1.7" stroke-linejoin="round">'
             '<path d="M2 20H46M4 18L11 5H37L44 18M4 18H44M11 5L18 18L24 5L30 18L37 5M11 5V18M24 5V18M37 5V18M2 23H46"/></svg>') if bridge else ""
@@ -243,10 +240,9 @@ def change_24h(df,row,interval,unit):
     duration="24 hours" if previous.time==target else "about 24 hours"
     if magnitude<0.05:
         return f"No change in {duration}"
-    direction="rise" if delta>0 else "drop" if unit=="m" else "decrease"
-    if unit!="m":
-        direction="increase" if delta>0 else "decrease"
-    return f"{magnitude:.1f} {display_unit} {direction} in {duration}"
+    direction = "Up" if delta > 0 else "Down"
+    amount = "less than 1" if magnitude < 0.5 else f"{magnitude:,.0f}"
+    return f"{direction} {amount} {display_unit} in {duration}"
 
 def readings(code,now,refs=(),compact=False,shared_end=None):
     names={"cox":"Comox Lake reservoir","puc2":"Puntledge River at Courtenay",
@@ -282,7 +278,8 @@ def readings(code,now,refs=(),compact=False,shared_end=None):
             peak=data.value.max()
             if pd.notna(peak) and peak>0 and row.value<=peak:
                 decline=(1-row.value/peak)*100
-                note=f"{decline:.0f}% below 72h peak ({peak:.0f} m³/s)" if decline>=.5 else f"At 72h peak ({peak:.1f} m³/s)"
+                peak_label = f"the 72-hour peak ({peak:,.0f} m³/s)"
+                note = f"{decline:.0f}% below {peak_label}" if decline >= .5 else f"At {peak_label}"
             else:
                 note="72-hour peak unavailable"
         def metrics():
@@ -315,75 +312,93 @@ def rain_panel(now):
         if df is None: return
         l,r=st.columns([1,2])
         with l:
-            cards=[]
-            older_totals=[]
-            for n,label in [(24,"24h"),(48,"48h"),(168,"7d")]:
-                value,asof,flag=ds.rain_recent_valid(df,n)
-                available=value is not None and pd.notna(value)
-                quality='<div class="rain-quality">Gaps or corrections</div>' if available and flag else ""
-                when=""
-                if available and asof is not None and asof<row.time:
-                    date=asof.strftime("%b %d")
-                    clock=asof.strftime("%I:%M %p PT").lstrip("0")
-                    when=f'<div class="rain-asof">As of {date}<br>{clock}</div>'
-                    older_totals.append("7-day" if n==168 else f"{n}-hour")
-                state="" if available else " unavailable"
-                cards.append(f'<div class="rain-card"><div class="rain-label">{label}</div><div class="rain-value{state}">{escape(precip(value))}</div>{quality}{when}</div>')
-            st.html('<div class="rain-metrics">'+"".join(cards)+'</div>')
-            if older_totals:
-                subject=" and ".join(older_totals)+(" total is" if len(older_totals)==1 else " totals are")
-                st.caption(subject+" older because newer periods failed data checks. See details below.")
-            coverage=(row.time-df.time.min()).total_seconds()/86400
+            cards = []
+            has_older_total = False
+            has_flagged_total = False
+            for duration, label in [(24, "24h"), (48, "48h"), (168, "7d")]:
+                value, asof, flagged = ds.rain_recent_valid(df, duration)
+                available = value is not None and pd.notna(value)
+                has_flagged_total = has_flagged_total or (available and flagged)
+                when = ""
+                if available and asof is not None and asof < row.time:
+                    date = asof.strftime("%b %d")
+                    clock = asof.strftime("%I:%M %p PT").lstrip("0")
+                    when = f'<div class="rain-asof">As of {date}<br>{clock}</div>'
+                    has_older_total = True
+                state = "" if available else " unavailable"
+                cards.append(
+                    f'<div class="rain-card"><div class="rain-label">{label}</div>'
+                    f'<div class="rain-value{state}">{escape(precip(value))}</div>{when}</div>'
+                )
+            st.html('<div class="rain-metrics">' + "".join(cards) + '</div>')
+            notes = []
+            if has_older_total:
+                notes.append("An “As of” time means a newer total couldn’t be verified.")
+            if has_flagged_total:
+                notes.append("Some totals use readings with brief gaps or small gauge adjustments.")
+            if notes:
+                st.caption(" ".join(notes))
         with r:
-            days=[]
-            observed=df.dropna(subset=["value"]).sort_values("time")
-            first=max(observed.time.iloc[0],row.time-pd.Timedelta(days=7))
-            for day in pd.date_range(first.floor("D"),row.time.floor("D"),freq="D"):
-                start=max(day,first)
-                end=min(day+pd.Timedelta(days=1),row.time)
-                value,gaps=ds.rain_between(df,start,end)
-                if value is None and day==row.time.floor("D"):
-                    recent=observed[(observed.time>=max(start,end-pd.Timedelta(hours=6)))&(observed.time<end)]
+            days = []
+            missing_days = []
+            observed = df.dropna(subset=["value"]).sort_values("time")
+            window_start = row.time - pd.Timedelta(days=7)
+            first = max(observed.time.iloc[0], window_start)
+            latest_day = row.time.floor("D")
+            last_day_with_elapsed_time = (row.time - pd.Timedelta(nanoseconds=1)).floor("D")
+            for day in pd.date_range(window_start.floor("D"), last_day_with_elapsed_time, freq="D"):
+                day_end = day + pd.Timedelta(days=1)
+                start = max(day, first)
+                end = min(day_end, row.time)
+                value, flagged = ds.rain_between(df, start, end)
+                if value is None and day == latest_day:
+                    recent = observed[(observed.time >= max(start, end - pd.Timedelta(hours=6))) & (observed.time < end)]
                     for earlier in recent.time.sort_values(ascending=False):
-                        value,gaps=ds.rain_between(df,start,earlier)
+                        value, flagged = ds.rain_between(df, start, earlier)
                         if value is not None:
-                            end=earlier
+                            end = earlier
                             break
-                if value is not None:
-                    partial=start!=day or end!=day+pd.Timedelta(days=1)
-                    status=("Partial through "+stamp(end) if partial else "Complete")+(" · provisional" if gaps else "")
-                    days.append((day,value,status))
+                plot_day = day.tz_localize(None)
+                if value is None:
+                    missing_days.append(plot_day)
+                else:
+                    partial = start != day or end != day_end
+                    status = "Partial through " + stamp(end) if partial else "Complete"
+                    if flagged:
+                        status += " · provisional"
+                    days.append((plot_day, value, status))
             st.caption("Daily precipitation (mm)")
+            fig = go.Figure()
+            chart_notes = []
             if days:
-                daily_df=pd.DataFrame(days,columns=["time","value","coverage"])
-                fig=go.Figure(go.Bar(x=daily_df.time.dt.tz_localize(None),y=daily_df.value,
-                    marker_color=["#42a4bb" if x.startswith("Partial") else "#187ca4" for x in daily_df.coverage],
-                    text=daily_df.value.map(lambda x:f"{x:.0f}"),textposition="outside",
-                    customdata=daily_df.coverage,hovertemplate="%{x|%b %d}: %{y:.0f} mm (%{customdata})<extra></extra>"))
-                fig.update_layout(height=155,margin=dict(l=4,r=8,t=22,b=4),template="plotly_white",
-                    xaxis=dict(tickformat="%b %d"),yaxis=dict(rangemode="tozero"),paper_bgcolor="white",plot_bgcolor="#f2f7fa")
-                st.plotly_chart(fig,use_container_width=True,key="rain_daily",config={"displayModeBar":False})
-                st.caption("Lighter bars show part of a day. Missing data are not shown as zero.")
-            else: st.caption("Daily rainfall totals unavailable.")
-        with st.expander("Detailed rainfall history & data quality"):
-            st.caption(f"Available record: {coverage:.1f} days. Totals use observed cumulative endpoints; missing boundaries, long gaps or larger resets are excluded. Small counter corrections may affect provisional totals.")
-            st.caption("An older total uses the latest valid period within six hours of the station reading. Newer periods may be excluded for missing boundary readings, long gaps, counter resets or too many small counter corrections.")
-            raw=df.dropna(subset=["value"]).copy()
-            raw["change_mm"]=raw.value.diff()
-            changes=raw[raw.change_mm<0].tail(10)
-            if len(changes):
-                st.caption("Recent downward counter changes (not negative rainfall):")
-                st.dataframe(changes[["time","value","change_mm"]],hide_index=True,use_container_width=True)
-            st.caption("Latest raw counter: "+num(row.value,0,"mm")+" at "+stamp(row.time))
-            chart(window(ds.rain_series(df),row),"mm / 15 min","rain",bars=True,interval=15)
-            selected=window(df,row).copy()
-            valid=selected.dropna(subset=["value"])
-            total,gaps=ds.rain_between(df,valid.time.iloc[0],valid.time.iloc[-1]) if len(valid)>1 else (None,False)
-            if total is not None:
-                selected["value"]=selected.value-valid.value.iloc[0]
-                chart(selected,"mm","rain_cumulative",interval=15)
-            else:
-                st.caption("Cumulative chart unavailable due to missing readings or a counter reset.")
+                daily_df = pd.DataFrame(days, columns=["time", "value", "coverage"])
+                partial_days = daily_df.coverage.str.startswith("Partial")
+                fig.add_bar(
+                    x=daily_df.time, y=daily_df.value,
+                    marker_color=["#42a4bb" if partial else WATER_BLUE for partial in partial_days],
+                    text=daily_df.value.map(lambda value: f"{value:.0f}"), textposition="outside",
+                    customdata=daily_df.coverage,
+                    hovertemplate="%{x|%b %d}: %{y:.0f} mm (%{customdata})<extra></extra>",
+                )
+                if partial_days.any():
+                    chart_notes.append("Lighter bars show part of a day.")
+            if missing_days:
+                fig.add_scatter(
+                    x=missing_days, y=[0] * len(missing_days), mode="markers",
+                    marker=dict(symbol="x", size=8, color="#50646d"),
+                    cliponaxis=False, hovertemplate="%{x|%b %d}: daily total unavailable<extra></extra>",
+                )
+                chart_notes.append("× means the daily total is unavailable.")
+            fig.update_layout(
+                height=155, margin=dict(l=4,r=8,t=22,b=4), template="plotly_white",
+                xaxis=dict(tickformat="%b %d"), yaxis=dict(rangemode="tozero"),
+                showlegend=False, paper_bgcolor="white", plot_bgcolor="#f2f7fa",
+            )
+            if not days:
+                fig.update_yaxes(range=[0, 1], showticklabels=False)
+            st.plotly_chart(fig, use_container_width=True, key="rain_daily", config={"displayModeBar":False})
+            if chart_notes:
+                st.caption(" ".join(chart_notes))
 
 def condition(code):
     if code == 0: return "Clear"
@@ -445,7 +460,7 @@ def weather_panel(now):
             y.write(weather_icon(code)+" "+condition(code))
             z.write(f"{num(local.temperature_2m.max(),0,'°C')} / {num(local.temperature_2m.min(),0,'°C')}" if len(local) else "Unavailable")
             w.write(precip(total))
-        st.caption("Daily high / low and total precipitation (including snow water equivalent). Today includes earlier modelled hours.")
+        st.caption("Full-day highs, lows and precipitation totals, including snow as water.")
         future = df[(df.time>now)&(df.time<=forecast_end)].copy()
         with st.expander("Hourly precipitation forecast"):
             chart(future.rename(columns={"precipitation":"value"}), "mm/h", "weather_courtenay", bars=True)
@@ -511,20 +526,10 @@ def dashboard():
         try:
             hilo,continuous,fetched=tides(now.date().isoformat())
             end=pd.Timestamp(now).normalize()+pd.Timedelta(days=4)
-            # Classify peaks and troughs relative to neighboring predicted extremes.
+            # Identify highs relative to the neighboring predicted extremes.
             classified=hilo.copy()
             classified["high"]=(classified.value>classified.value.shift(1))&(classified.value>classified.value.shift(-1))
-            classified["low"]=(classified.value<classified.value.shift(1))&(classified.value<classified.value.shift(-1))
-            upcoming_labels=[]
-            for kind in ("high","low"):
-                upcoming=classified[(classified.time>=now)&classified[kind]]
-                if len(upcoming):
-                    first=upcoming.iloc[0]
-                    upcoming_labels.append(f"Next {kind}: {num(first.value,3,'m')} · {stamp(first.time)}")
-                else:
-                    upcoming_labels.append(f"Next {kind}: unavailable")
-            st.caption(" | ".join(upcoming_labels))
-            st.caption("Highest upcoming tide · next three dates")
+            st.caption("Highest predicted tide by day")
             highs=classified[(classified.time>=now)&(classified.time<end)&classified.high]
             dates=list(dict.fromkeys(highs.time.dt.date))[:3]
             if dates:
@@ -547,8 +552,6 @@ def dashboard():
             else:
                 st.info("Continuous predictions unavailable; showing predicted high/low points only.")
                 chart(future,"m","tide_hilo",refs=[(4.77,"MHHW · 4.77 m")],markers=True)
-            with st.expander("All predicted high and low tides"):
-                st.dataframe(future.assign(Time=future.time.dt.strftime("%a %b %d %H:%M PT")).rename(columns={"value":"Predicted height (m)"})[["Time","Predicted height (m)"]],hide_index=True,use_container_width=True)
         except Exception:
             st.warning("Tide predictions temporarily unavailable.")
         st.caption("Mean Higher High Water: 4.77 m (CHS station 07965; chart datum), a tidal reference, not a flood threshold. High tides can slow drainage into the estuary. Actual levels may differ due to weather and storm surge. Not for navigation.")
