@@ -14,7 +14,7 @@ for photo, mime in [(Path(__file__).parent/"assets"/"comox-lake.png", "image/png
                     (Path(__file__).parent/"assets"/"comox-lake.jpg", "image/jpeg")]:
     if photo.is_file():
         encoded = base64.b64encode(photo.read_bytes()).decode("ascii")
-        hero_css = (".water-header { min-height:220px; display:flex; flex-direction:column; "
+        hero_css = (".water-header { min-height:185px; display:flex; flex-direction:column; "
                     "justify-content:center; background-image:linear-gradient(90deg, "
                     "rgba(12,38,54,.91), rgba(12,38,54,.35)),url(data:"
                     +mime+";base64,"+encoded+"); background-size:cover; "
@@ -22,7 +22,19 @@ for photo, mime in [(Path(__file__).parent/"assets"/"comox-lake.png", "image/png
         break
 st.markdown("""
 <style>
-.block-container {max-width: 1120px; padding-top: 2rem;}
+.block-container {max-width:1120px;padding-top:1.4rem;padding-bottom:1rem;}
+.stApp {background:#edf3f6;}
+[data-testid="stVerticalBlockBorderWrapper"] {background:#fff;border:1px solid #b5c7cf;border-radius:12px;}
+[data-testid="stMetricValue"] {color:#086b98;font-weight:750;font-size:clamp(1.65rem,3vw,2.65rem);}
+[data-testid="stMetricLabel"] {font-size:.84rem;}
+.panel-heading {background:#10394b;color:white;padding:9px 12px;border-radius:7px;font-weight:750;font-size:.95rem;letter-spacing:.025em;text-transform:uppercase;}
+.flow-arrow {text-align:center;color:#17789a;font-size:.85rem;font-weight:650;margin:-3px 0;}
+.flow-split {display:grid;grid-template-columns:1fr 1fr;text-align:center;color:#17789a;font-size:.82rem;}
+.trend-pill {padding:7px 10px;background:#deeff3;border-radius:8px;color:#155d78;font-weight:650;font-size:.89rem;margin:5px 0;}
+.trend-pill.ref {background:#fff0d3;color:#85530b;}
+.water-header .brand {border-bottom:3px solid #e5c15a;width:fit-content;padding-bottom:4px;}
+.water-header .byline {font-size:.78rem;letter-spacing:.06em;margin-top:6px;}
+@media(max-width:640px){.water-header{padding:16px}.flow-arrow{font-size:.78rem;}.panel-heading{font-size:.85rem;}}
 .water-header {background:#10394b;color:white;border-radius:12px;padding:24px;margin-bottom:16px;}
 .water-header h1 {color:white;font-size:clamp(1.65rem,4vw,2.7rem);margin:0;padding:.3rem 0;}
 .water-header p {margin:0;color:#e4edf3;}
@@ -31,8 +43,9 @@ st.markdown("""
 </style>
 <div class="water-header">
 <div class="brand">CUMBERLAND MATTERS</div>
+<p class="byline">INDEPENDENT LOCAL WRITING</p>
 <h1>Comox Valley Water Monitor</h1>
-<p>Rainfall · Reservoir · Rivers · Tides</p>
+<p>Rainfall · Reservoir · Tributaries · Courtenay River · Harbour</p>
 <p>Independent monitoring of our interconnected water systems.</p>
 </div>
 """, unsafe_allow_html=True)
@@ -59,13 +72,12 @@ def weather(location):
 def tides(day):
     today = datetime.fromisoformat(day).replace(tzinfo=ds.PT)
     start = today - timedelta(days=1)
-    end = today + timedelta(days=8)
+    end = today + timedelta(days=4)
     station = ds.tide_station()
     # Request each day separately to stay within API time-range limits.
-    hilo = pd.concat([ds.tide_series(station, "wlp-hilo", start, today+timedelta(days=5)),
-                      ds.tide_series(station, "wlp-hilo", today+timedelta(days=5), end)]).drop_duplicates("time").sort_values("time")
+    hilo = ds.tide_series(station, "wlp-hilo", start, end)
     try:
-        pieces = [ds.tide_series(station, "wlp", start+timedelta(days=i), start+timedelta(days=i+1)) for i in range(9)]
+        pieces = [ds.tide_series(station, "wlp", start+timedelta(days=i), start+timedelta(days=i+1)) for i in range(5)]
         continuous = pd.concat(pieces).drop_duplicates("time").sort_values("time")
     except Exception:
         continuous = None
@@ -77,26 +89,26 @@ def stamp(t):
 def num(value, digits=1, unit=""):
     return "Unavailable" if value is None or pd.isna(value) else f"{value:,.{digits}f} {unit}".strip()
 
-def chart(df, unit, key, refs=(), bars=False, interval=None, markers=False, tide_points=None):
+def chart(df, unit, key, refs=(), bars=False, interval=None, markers=False, tide_points=None, height=205, daily=False, color="#187ca4"):
     data = df.copy()
     if interval and len(data):
         data = data.set_index("time").reindex(pd.date_range(data.time.min(), data.time.max(), freq=f"{interval}min")).rename_axis("time").reset_index()
     x = data.time.dt.tz_localize(None)
     kwargs = dict(x=x, y=data.value, hovertemplate="%{x|%b %d %H:%M} PT<br>%{y:.3f} "+unit+"<extra></extra>")
-    fig = go.Figure(go.Bar(**kwargs, marker_color="#2686bd") if bars else
+    fig = go.Figure(go.Bar(**kwargs, marker_color=color) if bars else
                     go.Scatter(**kwargs, mode="markers" if markers else "lines", connectgaps=False,
-                               line=dict(color="#2175a5", width=2.2), marker=dict(color="#2175a5", size=7)))
+                               line=dict(color=color, width=2.2), marker=dict(color=color, size=7), fill=None if markers else "tozeroy", fillcolor="rgba(24,124,164,.08)"))
     if tide_points is not None and len(tide_points):
         fig.add_trace(go.Scatter(x=tide_points.time.dt.tz_localize(None), y=tide_points.value,
             mode="markers", marker=dict(color="#10394b",size=6),
             hovertemplate="%{x|%b %d %H:%M} PT<br>%{y:.3f} m<extra>High / low tide</extra>"))
     for level, label in refs:
         fig.add_hline(y=level, line_dash="dash", line_color="#b46e28", annotation_text=label, annotation_position="top left")
-    fig.update_layout(height=275, margin=dict(l=4,r=8,t=28,b=4), yaxis_title=unit,
-                      xaxis_title="Pacific Time", xaxis=dict(tickformat="%b %d<br>%H:%M"),
-                      showlegend=False, hovermode="closest", template="plotly_white",
+    fig.update_layout(height=height, margin=dict(l=4,r=8,t=24,b=4), yaxis_title=unit,
+                      xaxis=dict(tickformat="%b %d" if daily else "%b %d<br>%H:%M"),
+                      showlegend=False, hovermode="closest", template="plotly_white", yaxis=dict(rangemode="normal", fixedrange=False),
                       font=dict(color="#10394b"), paper_bgcolor="white", plot_bgcolor="#f2f7fa")
-    st.plotly_chart(fig, use_container_width=True, key=key, config={"displaylogo":False})
+    st.plotly_chart(fig, use_container_width=True, key=key, config={"displaylogo":False,"displayModeBar":False})
 
 def load_station(code, now):
     try:
@@ -116,29 +128,111 @@ def load_station(code, now):
 def window(df, row):
     return df[(df.time >= row.time-pd.Timedelta(hours=hours)) & (df.time <= row.time)]
 
-def river(code, now, refs=()):
-    name, unit, interval = ds.STATIONS[code]
-    st.subheader(name)
-    df, row = load_station(code, now)
-    if df is None:
-        return
-    data = window(df, row)
-    st.metric("Latest reading", num(row.value, 3 if unit=="m" else 1, unit))
-    earlier = df[(df.time <= row.time-pd.Timedelta(hours=1)) & (df.time >= row.time-pd.Timedelta(hours=1,minutes=interval))]
-    if len(earlier) and earlier.value.notna().any():
-        change = row.value-ds.latest(earlier).value
-        trend = "Rising" if change>0 else "Falling" if change<0 else "Steady"
-        st.caption(f"{trend} · {change*100:+.1f} cm in about one hour" if unit=="m" else f"{trend} · {change:+.1f} m³/s in about one hour")
-    st.caption(f"Selected period maximum: {num(data.value.max(), 3 if unit=='m' else 1, unit)}")
-    if code == "cox":
-        difference = (135.33-row.value)*100
-        st.metric("Distance from free spill", f"{abs(difference):.1f} cm {'below' if difference>=0 else 'above'}")
-        st.caption("135.330 m is the free-spill crest, not a downstream flood threshold.")
-    if code == "crt":
-        st.caption("4.185 m is the estimated 10-year return level (10% annual exceedance probability), not a safety threshold.")
-    if code == "tso":
-        st.caption("Reference flows are statistical return levels, not flood warnings.")
-    chart(data, unit, code, refs=refs, interval=interval)
+def heading(label):
+    st.markdown(f'<div class="panel-heading">{label}</div>', unsafe_allow_html=True)
+
+def pill(label, reference=False):
+    st.markdown(f'<div class="trend-pill{" ref" if reference else ""}">{label}</div>',unsafe_allow_html=True)
+
+def arrow(label):
+    st.markdown(f'<div class="flow-arrow">↓ &nbsp;{label}</div>',unsafe_allow_html=True)
+
+def readings(code, now, refs=(), compact=False):
+    names={"cox":"Comox Lake reservoir","puc2":"Puntledge River at Courtenay",
+           "tso":"Tsolum River near Courtenay","crt":"Courtenay River · 5th Street Bridge"}
+    name,unit,interval=ds.STATIONS[code]
+    with st.container(border=True):
+        heading(names[code])
+        df,row=load_station(code,now)
+        if df is None:
+            return
+        data=window(df,row)
+        def metrics():
+            st.metric("Latest observation",num(row.value,3 if unit=="m" else 1,unit))
+            earlier=df[(df.time<=row.time-pd.Timedelta(hours=1))&(df.time>=row.time-pd.Timedelta(hours=1,minutes=interval))]
+            if len(earlier) and earlier.value.notna().any():
+                change=row.value-ds.latest(earlier).value
+                direction="Rising" if change>0 else "Falling" if change<0 else "Steady"
+                pill(f"{direction} · {change*100:+.1f} cm / ~1h" if unit=="m" else f"{direction} · {change:+.1f} m³/s / ~1h")
+            if code=="cox":
+                diff=(135.33-row.value)*100
+                pill(f"{abs(diff):.1f} cm {'below' if diff>=0 else 'above'} free spill",True)
+                before=df[(df.time<=row.time-pd.Timedelta(hours=24))&(df.time>=row.time-pd.Timedelta(hours=24,minutes=interval))]
+                if len(before) and before.value.notna().any():
+                    pill(f"{(row.value-ds.latest(before).value)*100:+.1f} cm / ~24h")
+            elif code=="crt":
+                diff=(4.185-row.value)*100
+                pill(f"{abs(diff):.1f} cm {'below' if diff>=0 else 'above'} 10-year level",True)
+            elif code=="tso":
+                crossed=[(v,n) for v,n in refs if row.value>=v]
+                if crossed:
+                    v,n=max(crossed)
+                    pill(f"At or above {n} return flow ({v:g} m³/s)",True)
+            if code=="puc2" and data.value.max()>0:
+                decline=(1-row.value/data.value.max())*100
+                pill(f"{decline:.0f}% below selected-period peak")
+            st.caption(f"Selected period maximum: {num(data.value.max(),3 if unit=='m' else 1,unit)}")
+        def graph():
+            st.caption("Recorded observations · "+unit)
+            chart(data,unit,code,refs=refs,interval=interval,color="#188278" if code=="tso" else "#187ca4")
+        if compact:
+            metrics()
+            graph()
+        else:
+            l,r=st.columns([1,2])
+            with l: metrics()
+            with r: graph()
+        if code=="cox":
+            st.caption("Free spill is uncontrolled overflow, not a downstream flood threshold.")
+        elif code=="crt":
+            st.caption("10-year return level = 10% annual chance of reaching or exceeding it. Flooding can occur at lower levels.")
+        elif code=="tso":
+            st.caption("Return flows are statistical reference values, not warnings.")
+
+def rain_panel(now):
+    with st.container(border=True):
+        heading("Precipitation at Comox Dam")
+        df,row=load_station("cmx",now)
+        if df is None: return
+        l,r=st.columns([1,2])
+        with l:
+            st.metric("Past 24 hours (rolling)",precip(ds.rain_total(df,24)))
+            for n in (48,168):
+                value=ds.rain_total(df,n)
+                st.caption(f"{n//24} days: {precip(value)}")
+            coverage=(row.time-df.time.min()).total_seconds()/86400
+            st.caption(f"Available record: {coverage:.1f} days. Incomplete totals are suppressed.")
+        with r:
+            increments=ds.rain_series(df)
+            # Each 15-minute increment ends at its timestamp; midnight belongs to prior day.
+            selected=increments[increments.time>=row.time-pd.Timedelta(days=7)].copy()
+            selected["day"]=(selected.time-pd.Timedelta(seconds=1)).dt.floor("D")
+            days=[]
+            for day,group in selected.groupby("day"):
+                # Do not show a daily total if any interval is invalid.
+                # Edge days may be partial, but must have contiguous readings.
+                if group.value.notna().all() and (group.time.diff().dropna()==pd.Timedelta(minutes=15)).all():
+                    days.append((day,float(group.value.sum()),"Partial" if len(group)!=96 else "Complete"))
+            st.caption("Daily precipitation totals (mm) · available days")
+            if days:
+                daily_df=pd.DataFrame(days,columns=["time","value","coverage"])
+                fig=go.Figure(go.Bar(x=daily_df.time.dt.tz_localize(None),y=daily_df.value,
+                    marker_color=["#42a4bb" if x=="Partial" else "#187ca4" for x in daily_df.coverage],
+                    text=daily_df.value.map(lambda x:f"{x:.0f}"),textposition="outside",
+                    customdata=daily_df.coverage,hovertemplate="%{x|%b %d}: %{y:.0f} mm (%{customdata})<extra></extra>"))
+                fig.update_layout(height=180,margin=dict(l=4,r=8,t=25,b=4),template="plotly_white",
+                    xaxis=dict(tickformat="%b %d"),yaxis=dict(rangemode="tozero"),paper_bgcolor="white",plot_bgcolor="#f2f7fa")
+                st.plotly_chart(fig,use_container_width=True,key="rain_daily",config={"displayModeBar":False})
+                st.caption("Lighter bars are partial days; gaps are omitted, not treated as zero.")
+            else: st.caption("No complete contiguous daily segments available.")
+        with st.expander("Detailed rainfall history"):
+            chart(window(ds.rain_series(df),row),"mm / 15 min","rain",bars=True,interval=15)
+            selected=window(df,row).copy()
+            if len(selected)>1 and selected.value.notna().all() and (selected.time.diff().dropna()==pd.Timedelta(minutes=15)).all() and (selected.value.diff().dropna()>=0).all():
+                selected["value"]=selected.value-selected.value.iloc[0]
+                chart(selected,"mm","rain_cumulative",interval=15)
+            else:
+                st.caption("Cumulative chart unavailable due to missing readings or a counter reset.")
 
 def condition(code):
     if code == 0: return "Clear"
@@ -183,10 +277,10 @@ def weather_panel(now):
         b.metric("Next 24h precipitation", precip(forecast_sum(df,now,24)))
         c.metric("Next 48h precipitation", precip(forecast_sum(df,now,48)))
         st.caption(f"Recent modelled precipitation: {precip(current.get('precipitation'))} · wind: {num(current.get('wind_speed_10m'),0,'km/h')}")
-        st.markdown("**Seven-day forecast**")
+        st.markdown("**Three-day outlook**")
         # Precipitation is accumulated over the preceding hour; assign midnight
         # precipitation to the previous local day. Temperatures are instantaneous.
-        for offset in range(7):
+        for offset in range(3):
             day = now.date()+timedelta(days=offset)
             local = df[df.time.dt.date==day]
             rain = df[(df.time-pd.Timedelta(hours=1)).dt.date==day]
@@ -199,97 +293,76 @@ def weather_panel(now):
             z.write(f"{num(local.temperature_2m.max(),0,'°C')} / {num(local.temperature_2m.min(),0,'°C')}" if len(local) else "Unavailable")
             w.write(precip(total))
         st.caption("Daily high / low and modelled total precipitation. Today includes earlier modelled hours; precipitation includes snow water equivalent.")
-        future = df[(df.time>now)&(df.time<=now+timedelta(days=7))].copy()
+        future = df[(df.time>now)&(df.time<=now+timedelta(days=3))].copy()
         chart(future.rename(columns={"precipitation":"value"}), "mm/h", "weather_courtenay", bars=True)
         if future.freezing_level_height.notna().any():
-            st.caption("Forecast freezing level: "+num(future.freezing_level_height.min(),0,"m")+" to "+num(future.freezing_level_height.max(),0,"m")+" above sea level (7 days).")
+            st.caption("Forecast freezing level: "+num(future.freezing_level_height.min(),0,"m")+" to "+num(future.freezing_level_height.max(),0,"m")+" above sea level (3 days).")
     except Exception:
         st.warning("Weather forecast temporarily unavailable.")
 
-def summary(now):
-    st.subheader("At a glance")
-    cols = st.columns(3)
-    for i,(code,label) in enumerate([("cmx","24h measured precipitation"),("cox","Comox Lake reservoir"),("crt","5th Street Bridge"),("puc2","Puntledge discharge"),("tso","Tsolum discharge")]):
-        with cols[i%3]:
-            try:
-                df=observations(code)
-                row=ds.latest(df)
-                value=precip(ds.rain_total(df,24)) if code=="cmx" else num(row.value,3 if ds.STATIONS[code][1]=="m" else 0,ds.STATIONS[code][1])
-                st.metric(label,value)
-                age=(now-row.time).total_seconds()/60
-                st.caption(stamp(row.time)+(" · delayed" if age>90 else " · check timestamp" if age< -5 else ""))
-            except Exception:
-                st.metric(label,"Unavailable")
-
 @st.fragment(run_every="15m")
 def dashboard():
-    now = datetime.now(ds.PT)
-    st.caption(f"Dashboard checked {stamp(now)}. Individual readings may be older.")
-    summary(now)
-    st.divider()
-    st.subheader("Courtenay weather & forecast")
-    st.caption("Open-Meteo model output, not a measured rain gauge.")
-    weather_panel(now)
-    st.caption("Forecast totals cover complete hourly intervals, beginning at the next hour. Total precipitation includes rain and snow water equivalent.")
-    st.divider()
-    st.subheader("Measured precipitation · Comox Dam")
-    df,row=load_station("cmx",now)
-    if df is not None:
-        cols=st.columns(3)
-        for col,n,label in zip(cols,[24,48,168],["24 hours","48 hours","7 days"]):
-            col.metric(label,num(ds.rain_total(df,n),0,"mm"))
-        coverage=(row.time-df.time.min()).total_seconds()/86400
-        st.caption(f"Available history: {coverage:.1f} days between first and latest readings. Gaps or counter resets suppress incomplete rolling totals.")
-        increments=ds.rain_series(df)
-        chart(window(increments,row),"mm / 15 min","rain",bars=True,interval=15)
-        selected=window(df,row).copy()
-        if len(selected)>1 and selected.value.notna().all() and (selected.time.diff().dropna()==pd.Timedelta(minutes=15)).all() and (selected.value.diff().dropna()>=0).all():
-            selected["value"]=selected.value-selected.value.iloc[0]
-            st.markdown("**Accumulated precipitation over available selected history**")
-            chart(selected,"mm","rain_cumulative",interval=15)
-        else:
-            st.caption("Accumulated precipitation chart unavailable: incomplete readings or counter reset.")
-    st.divider()
-    river("cox",now,[(135.33,"Free spill · 135.330 m")])
-    st.divider()
-    st.caption("↓ Puntledge River (downstream of reservoir) and Tsolum River (separate watershed)")
+    now=datetime.now(ds.PT)
+    st.caption(f"Last checked {stamp(now)} · station observation times vary.")
+    rain_panel(now)
+    readings("cox",now,[(135.33,"Free spill · 135.330 m")])
+    st.markdown('<div class="flow-split"><div>↓ &nbsp; Reservoir outflow</div><div>Separate watershed</div></div>',unsafe_allow_html=True)
     left,right=st.columns(2)
     with left:
-        river("puc2",now)
+        readings("puc2",now,compact=True)
     with right:
-        river("tso",now,[(185.2,"2-year"),(235.5,"5-year"),(262.0,"10-year")])
-    st.divider()
-    st.caption("↓ Rivers converge in Courtenay")
-    river("crt",now,[(4.185,"10-year · 4.185 m")])
-    st.divider()
-    st.caption("↓ Comox Harbour / estuary")
-    st.subheader("Comox Harbour · predicted tides")
-    try:
-        hilo,continuous,fetched=tides(now.date().isoformat())
-        future=hilo[(hilo.time>=now)&(hilo.time<=now+timedelta(days=7))].copy()
-        # Classify peaks and troughs relative to neighboring predicted extremes.
-        classified=hilo.copy()
-        classified["high"]=(classified.value>classified.value.shift(1))&(classified.value>classified.value.shift(-1))
-        classified["low"]=(classified.value<classified.value.shift(1))&(classified.value<classified.value.shift(-1))
-        c1,c2=st.columns(2)
-        for col,kind in [(c1,"high"),(c2,"low")]:
-            upcoming=classified[(classified.time>=now)&classified[kind]]
-            if len(upcoming):
-                first=upcoming.iloc[0]
-                col.metric("Next "+kind+" tide",num(first.value,3,"m"))
-                col.caption(stamp(first.time))
+        readings("tso",now,[(185.2,"2-year"),(235.5,"5-year"),(262.0,"10-year")],compact=True)
+    arrow("Confluence")
+    readings("crt",now,[(4.185,"10-year · 4.185 m")])
+    arrow("Downstream to the estuary")
+    with st.container(border=True):
+        heading("Comox Harbour · predicted tides")
+        try:
+            hilo,continuous,fetched=tides(now.date().isoformat())
+            end=pd.Timestamp(now).normalize()+pd.Timedelta(days=3)
+            future=hilo[(hilo.time>=now)&(hilo.time<end)].copy()
+            # Classify peaks and troughs relative to neighboring predicted extremes.
+            classified=hilo.copy()
+            classified["high"]=(classified.value>classified.value.shift(1))&(classified.value>classified.value.shift(-1))
+            classified["low"]=(classified.value<classified.value.shift(1))&(classified.value<classified.value.shift(-1))
+            c1,c2=st.columns(2)
+            for col,kind in [(c1,"high"),(c2,"low")]:
+                upcoming=classified[(classified.time>=now)&classified[kind]]
+                if len(upcoming):
+                    first=upcoming.iloc[0]
+                    col.metric("Next "+kind+" tide",num(first.value,3,"m"))
+                    col.caption(stamp(first.time))
+                else:
+                    col.metric("Next "+kind+" tide","Unavailable")
+            st.caption("Highest remaining predicted tide each day")
+            highs=classified[(classified.time>=now)&(classified.time<end)&classified.high]
+            for col,offset in zip(st.columns(3),range(3)):
+                day=now.date()+timedelta(days=offset)
+                options=highs[highs.time.dt.date==day]
+                with col:
+                    if len(options):
+                        high=options.loc[options.value.idxmax()]
+                        st.metric(day.strftime("%a %b %d"),num(high.value,3,"m"))
+                        st.caption(high.time.strftime("%I:%M %p PT").lstrip("0"))
+                    else:
+                        st.metric(day.strftime("%a %b %d"),"—")
+            st.caption(f"CHS station 07965 · retrieved {stamp(fetched)} · metres above chart datum.")
+            if continuous is not None:
+                chart(continuous[(continuous.time>=now)&(continuous.time<end)],"m","tide",tide_points=future)
             else:
-                col.metric("Next "+kind+" tide","Unavailable")
-        st.caption(f"CHS station 07965 · retrieved {stamp(fetched)} · metres above chart datum.")
-        if continuous is not None:
-            chart(continuous[(continuous.time>=now)&(continuous.time<=now+timedelta(days=7))],"m","tide",tide_points=future)
-        else:
-            st.info("Continuous predictions unavailable; showing predicted high/low points only.")
-            chart(future,"m","tide_hilo",markers=True)
-        st.dataframe(future.assign(Time=future.time.dt.strftime("%a %b %d %H:%M PT")).rename(columns={"value":"Predicted height (m)"})[["Time","Predicted height (m)"]],hide_index=True,use_container_width=True)
-    except Exception:
-        st.warning("Tide predictions temporarily unavailable.")
-    st.caption("Predicted astronomical tides only. Actual water levels can differ due to wind, pressure and storm surge. Not for navigation.")
+                st.info("Continuous predictions unavailable; showing predicted high/low points only.")
+                chart(future,"m","tide_hilo",markers=True)
+            with st.expander("All predicted high and low tides"):
+                st.dataframe(future.assign(Time=future.time.dt.strftime("%a %b %d %H:%M PT")).rename(columns={"value":"Predicted height (m)"})[["Time","Predicted height (m)"]],hide_index=True,use_container_width=True)
+        except Exception:
+            st.warning("Tide predictions temporarily unavailable.")
+        st.caption("Predicted astronomical tides only. Actual water levels can differ due to wind, pressure and storm surge. Not for navigation.")
+    with st.container(border=True):
+        heading("Courtenay · weather outlook")
+        weather_panel(now)
+        st.caption("Modelled forecast, not measured precipitation. Totals include rain and snow water equivalent.")
+    st.markdown('<div class="panel-heading">Official emergency information</div>',unsafe_allow_html=True)
+    st.markdown("[Comox Valley Regional District emergency updates](https://www.comoxvalleyrd.ca/eoc) · [BC River Forecast Centre](https://bcrfc.env.gov.bc.ca/warnings/) · [Environment Canada alerts](https://weather.gc.ca/warnings/index_e.html?prov=bc)")
     st.divider()
     st.markdown("**Sources & limitations**")
     st.markdown("[BC Hydro hydrometric data](https://www.bchydro.com/info/res_hydromet/) · [Canadian Hydrographic Service — Comox 07965](https://tides.gc.ca/en/stations/07965) · [Open-Meteo](https://open-meteo.com/)")
