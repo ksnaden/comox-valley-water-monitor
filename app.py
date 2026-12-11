@@ -1,11 +1,25 @@
 """Cumberland Matters · Comox Valley Water Monitor."""
 from datetime import datetime, timedelta
+from pathlib import Path
+import base64
 import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 import data_sources as ds
 
 st.set_page_config(page_title="Comox Valley Water Monitor", page_icon="🌊", layout="wide")
+# Use the original local photograph, with a plain navy fallback.
+hero_css = ""
+for photo, mime in [(Path(__file__).parent/"6317.png", "image/png"),
+                    (Path(__file__).parent/"assets"/"comox-lake.jpg", "image/jpeg")]:
+    if photo.is_file():
+        encoded = base64.b64encode(photo.read_bytes()).decode("ascii")
+        hero_css = (".water-header { min-height:220px; display:flex; flex-direction:column; "
+                    "justify-content:center; background-image:linear-gradient(90deg, "
+                    "rgba(12,38,54,.91), rgba(12,38,54,.35)),url(data:"
+                    +mime+";base64,"+encoded+"); background-size:cover; "
+                    "background-position:center 42%; }")
+        break
 st.markdown("""
 <style>
 .block-container {max-width: 1120px; padding-top: 2rem;}
@@ -13,6 +27,7 @@ st.markdown("""
 .water-header h1 {color:white;font-size:clamp(1.65rem,4vw,2.7rem);margin:0;padding:.3rem 0;}
 .water-header p {margin:0;color:#e4edf3;}
 .water-header .brand {font-size:.82rem;letter-spacing:.14em;font-weight:700;color:#f0d17e;}
+""" + hero_css + """
 </style>
 <div class="water-header">
 <div class="brand">CUMBERLAND MATTERS</div>
