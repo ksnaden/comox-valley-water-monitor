@@ -2,6 +2,7 @@
 from datetime import datetime, timedelta
 from pathlib import Path
 import base64
+import math
 import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
@@ -14,11 +15,11 @@ for photo, mime in [(Path(__file__).parent/"assets"/"comox-lake.png", "image/png
                     (Path(__file__).parent/"assets"/"comox-lake.jpg", "image/jpeg")]:
     if photo.is_file():
         encoded = base64.b64encode(photo.read_bytes()).decode("ascii")
-        hero_css = (".water-header { min-height:135px; display:flex; flex-direction:column; "
+        hero_css = (".water-header { min-height:172px; display:flex; flex-direction:column; "
                     "justify-content:center; background-image:linear-gradient(90deg, "
-                    "rgba(12,38,54,.91), rgba(12,38,54,.35)),url(data:"
+                    "rgba(12,38,54,.87), rgba(12,38,54,.24)),url(data:"
                     +mime+";base64,"+encoded+"); background-size:cover; "
-                    "background-position:center 42%; }")
+                    "background-position:center 23%; }")
         break
 st.markdown("""
 <style>
@@ -42,7 +43,7 @@ st.markdown("""
 .water-header .brand a {color:#fff;text-decoration:none;}
 .water-header .brand a:hover {text-decoration:underline;}
 .water-header {margin-bottom:4px;}
-[data-testid="stCaptionContainer"],[data-testid="stCaptionContainer"] p {color:#50646d !important;line-height:1.35;}
+[data-testid="stCaptionContainer"],[data-testid="stCaptionContainer"] p,[data-testid="stCaptionContainer"] span {color:#50646d !important;opacity:1 !important;line-height:1.35;}
 [class*="st-key-panel_"] [data-testid="stVerticalBlock"] {gap:.3rem;}
 [data-testid="stMainBlockContainer"] > [data-testid="stVerticalBlock"] {gap:.55rem;}
 [class*="st-key-panel_"] [data-testid="stVerticalBlockBorderWrapper"] {padding:.55rem;}
@@ -50,7 +51,15 @@ st.markdown("""
 [class*="st-key-panel_"] [data-testid="stMetric"] {gap:.12rem;}
 [class*="st-key-panel_"] [data-testid="stMetricValue"] {line-height:1.12;}
 .trend-pill {margin:1px 0;padding:3px 8px;}
-.panel-heading {display:flex;align-items:center;gap:8px;}
+.panel-heading {display:flex;align-items:center;justify-content:space-between;gap:5px 10px;flex-wrap:wrap;}
+.panel-heading .station-title {display:flex;align-items:center;gap:6px;flex:1 1 auto;}
+.panel-heading .station-time {font-size:.72rem;font-weight:500;color:#e5f1f6;letter-spacing:0;text-transform:none;white-space:nowrap;}
+.station-metrics {display:flex;flex-direction:column;gap:5px;padding:3px 0 1px;}
+.station-metrics .metric-main {font-size:clamp(1.65rem,3.25vw,2.65rem);font-weight:750;line-height:1.18;color:#086b98;margin:0 0 4px;}
+.station-metrics .trend-pill {margin:0;padding:5px 9px;line-height:1.3;min-height:1.3em;}
+.station-metrics.compact {min-height:100px;}
+@media(max-width:640px){.station-metrics.compact{min-height:0;}.panel-heading .station-time{font-size:.68rem;}}
+
 .bridge-icon {width:32px;height:20px;flex:none;}
 .flow-diagram {margin:-5px 0;color:#176f8a;}
 .flow-diagram svg {display:block;width:100%;height:26px;}
@@ -114,9 +123,39 @@ def chart(df, unit, key, refs=(), bars=False, interval=None, markers=False, tide
         data = data.set_index("time").reindex(pd.date_range(data.time.min(), data.time.max(), freq=f"{interval}min")).rename_axis("time").reset_index()
     x = data.time.dt.tz_localize(None)
     kwargs = dict(x=x, y=data.value, hovertemplate="%{x|%b %d %H:%M} PT<br>%{y:.3f} "+unit+"<extra></extra>")
-    fig = go.Figure(go.Bar(**kwargs, marker_color=color) if bars else
-                    go.Scatter(**kwargs, mode="markers" if markers else "lines", connectgaps=False,
-                               line=dict(color=color, width=2.2), marker=dict(color=color, size=7), fill="tozeroy" if not markers and unit=="m³/s" else None, fillcolor="rgba(24,124,164,.08)"))
+    elevation=key in ("cox","crt")
+    valid=data.dropna(subset=["value"])
+    # Elevation charts use a local baseline, rather than forcing a zero-metre axis.
+    # Each shaded segment ends at an actual gap; no data are interpolated.
+    bounds=None
+    if elevation and len(valid):
+        extrema=valid.value.tolist()+[v for v,_ in refs]
+        low,high=min(extrema),max(extrema)
+        span=max(high-low,0.1)
+        step=0.5 if span>=1 else 0.1
+        baseline=math.floor((low-span*.06)/step)*step
+        bounds=[baseline,high+max(span*.10,step*.20)]
+    else:
+        baseline=min(0,float(valid.value.min())) if len(valid) else 0
+    if bars:
+        fig=go.Figure(go.Bar(**kwargs,marker_color=color))
+    elif markers:
+        fig=go.Figure(go.Scatter(**kwargs,mode="markers",marker=dict(color=color,size=7)))
+    else:
+        fig=go.Figure()
+        fillcolor="rgba(24,130,120,.15)" if key=="tso" else "rgba(24,124,164,.15)"
+        groups=data.value.isna().cumsum()
+        for _,segment in data[data.value.notna()].groupby(groups):
+            sx=segment.time.dt.tz_localize(None)
+            if len(segment)>1:
+                fig.add_trace(go.Scatter(x=sx,y=[baseline]*len(segment),mode="lines",
+                    line=dict(width=0),hoverinfo="skip",showlegend=False))
+                fig.add_trace(go.Scatter(x=sx,y=segment.value,mode="lines",
+                    line=dict(color=color,width=2.2),fill="tonexty",fillcolor=fillcolor,
+                    connectgaps=False,hovertemplate=kwargs["hovertemplate"]))
+            else:
+                fig.add_trace(go.Scatter(x=sx,y=segment.value,mode="markers",
+                    marker=dict(color=color,size=5),hovertemplate=kwargs["hovertemplate"]))
     if latest_dot and data.value.notna().any():
         last=data.dropna(subset=["value"]).iloc[-1]
         fig.add_trace(go.Scatter(x=[last.time.tz_localize(None)],y=[last.value],
@@ -132,32 +171,40 @@ def chart(df, unit, key, refs=(), bars=False, interval=None, markers=False, tide
                       xaxis=dict(tickformat="%b %d" if daily else "%b %d<br>%H:%M"),
                       showlegend=False, hovermode="closest", template="plotly_white", yaxis=dict(rangemode="normal", fixedrange=False),
                       font=dict(color="#10394b"), paper_bgcolor="white", plot_bgcolor="#f2f7fa")
+    if bounds is not None:
+        fig.update_yaxes(range=bounds)
     if x_window is not None:
         fig.update_xaxes(range=[pd.Timestamp(v).tz_localize(None) for v in x_window],dtick=12*60*60*1000)
     st.plotly_chart(fig, use_container_width=True, key=key, config={"displaylogo":False,"displayModeBar":False})
 
 def load_station(code, now):
     try:
-        df = observations(code)
-        row = ds.latest(df)
-        st.caption(f"Latest observation: {stamp(row.time)}")
-        age = (now-row.time).total_seconds()/60
-        if age > 90:
-            st.warning(f"Data delayed: latest reading is {age/60:.1f} hours old.")
-        elif age < -5:
-            st.warning("Observation timestamp is in the future. Check the source clock.")
-        return df, row
+        df=observations(code)
+        return df,ds.latest(df)
     except Exception:
-        st.warning("Source unavailable or unexpected data format. No reading shown.")
-        return None, None
+        return None,None
 
+def station_notice(row,now):
+    if row is None:
+        st.warning("Readings temporarily unavailable.")
+        return
+    age=(now-row.time).total_seconds()/60
+    if age>90:
+        st.warning(f"Readings delayed by {age/60:.1f} hours.")
+    elif age< -5:
+        st.warning("Observation time needs checking.")
 def window(df, row):
     return df[(df.time >= row.time-pd.Timedelta(hours=hours)) & (df.time <= row.time)]
 
-def heading(label, bridge=False):
+def heading(label, bridge=False, observed=None):
     icon = ('<svg class="bridge-icon" viewBox="0 0 48 25" aria-hidden="true" fill="none" stroke="#9dd9c8" stroke-width="1.7" stroke-linejoin="round">'
             '<path d="M2 20H46M4 18L11 5H37L44 18M4 18H44M11 5L18 18L24 5L30 18L37 5M11 5V18M24 5V18M37 5V18M2 23H46"/></svg>') if bridge else ""
-    st.markdown(f'<div class="panel-heading">{icon}{label}</div>', unsafe_allow_html=True)
+    when=""
+    if observed is not None:
+        date=observed.strftime("%b %d")
+        clock=observed.strftime("%I:%M %p").lstrip("0")
+        when=f'<span class="station-time">Observed {date} · {clock} PT</span>'
+    st.markdown(f'<div class="panel-heading"><span class="station-title">{icon}{label}</span>{when}</div>',unsafe_allow_html=True)
 
 def pill(label, reference=False):
     st.markdown(f'<div class="trend-pill{" ref" if reference else ""}">{label}</div>',unsafe_allow_html=True)
@@ -169,85 +216,94 @@ def arrow(label, confluence=False):
     else:
         st.markdown(f'<div class="flow-arrow">↓ &nbsp;{label}</div>',unsafe_allow_html=True)
 
-def readings(code, now, refs=(), compact=False, shared_end=None):
+def change_24h(df,row,interval,unit):
+    target=row.time-pd.Timedelta(hours=24)
+    before=df[(df.time<=target)&(df.time>=target-pd.Timedelta(minutes=interval))]
+    if not before.value.notna().any():
+        return "24-hour change unavailable"
+    previous=ds.latest(before)
+    delta=row.value-previous.value
+    display_unit="cm" if unit=="m" else unit
+    magnitude=abs(delta)*(100 if unit=="m" else 1)
+    duration="24 hours" if previous.time==target else "about 24 hours"
+    if magnitude<0.05:
+        return f"No change in {duration}"
+    direction="rise" if delta>0 else "drop" if unit=="m" else "decrease"
+    if unit!="m":
+        direction="increase" if delta>0 else "decrease"
+    return f"{magnitude:.1f} {display_unit} {direction} in {duration}"
+
+def readings(code,now,refs=(),compact=False,shared_end=None):
     names={"cox":"Comox Lake reservoir","puc2":"Puntledge River at Courtenay",
            "tso":"Tsolum River near Courtenay","crt":"Courtenay River · 5th Street Bridge"}
     name,unit,interval=ds.STATIONS[code]
     with st.container(border=True,key="panel_"+code):
-        heading(names[code], bridge=code=="crt")
         df,row=load_station(code,now)
-        if df is None:
-            return
+        heading(names[code],bridge=code=="crt",observed=row.time if row is not None else None)
+        station_notice(row,now)
+        if df is None: return
         chart_end=shared_end if shared_end is not None else row.time
         chart_start=chart_end-pd.Timedelta(hours=hours)
         data=df[(df.time>=chart_start)&(df.time<=chart_end)].copy()
+        trend=change_24h(df,row,interval,unit)
+        reference=False
+        if code=="cox":
+            diff=(135.33-row.value)*100
+            note=f"{abs(diff):.1f} cm {'below' if diff>=0 else 'above'} free spill"
+            reference=True
+        elif code=="crt":
+            diff=(4.185-row.value)*100
+            note=f"{abs(diff):.1f} cm {'below' if diff>=0 else 'above'} 10-year level"
+            reference=True
+        elif code=="tso":
+            crossed=[(v,n) for v,n in refs if row.value>=v]
+            if crossed:
+                v,n=max(crossed)
+                note=f"At or above {n} return flow ({v:g} m³/s)"
+                reference=True
+            else:
+                note="Below 2-year return flow (185.2 m³/s)"
+        else:
+            peak=data.value.max()
+            if pd.notna(peak) and peak>0 and row.value<=peak:
+                decline=(1-row.value/peak)*100
+                note=f"{decline:.0f}% below 72h peak ({peak:.0f} m³/s)" if decline>=.5 else f"At 72h peak ({peak:.1f} m³/s)"
+            else:
+                note="72-hour peak unavailable"
         def metrics():
-            st.metric("Latest reading",num(row.value,3 if unit=="m" else 1,unit))
-            earlier=df[(df.time<=row.time-pd.Timedelta(hours=1))&(df.time>=row.time-pd.Timedelta(hours=1,minutes=interval))]
-            if len(earlier) and earlier.value.notna().any():
-                change=row.value-ds.latest(earlier).value
-                direction="Rising" if change>0 else "Falling" if change<0 else "Steady"
-                pill(f"{direction} · {change*100:+.1f} cm / ~1h" if unit=="m" else f"{direction} · {change:+.1f} m³/s / ~1h")
-            if code=="cox":
-                diff=(135.33-row.value)*100
-                pill(f"{abs(diff):.1f} cm {'below' if diff>=0 else 'above'} free spill",True)
-                before=df[(df.time<=row.time-pd.Timedelta(hours=24))&(df.time>=row.time-pd.Timedelta(hours=24,minutes=interval))]
-                if len(before) and before.value.notna().any():
-                    pill(f"{(row.value-ds.latest(before).value)*100:+.1f} cm / ~24h")
-            elif code=="crt":
-                diff=(4.185-row.value)*100
-                pill(f"{abs(diff):.1f} cm {'below' if diff>=0 else 'above'} 10-year level",True)
-            elif code=="tso":
-                crossed=[(v,n) for v,n in refs if row.value>=v]
-                if crossed:
-                    v,n=max(crossed)
-                    pill(f"At or above {n} return flow ({v:g} m³/s)",True)
-            if code=="puc2" and data.value.max()>0:
-                decline=(1-row.value/data.value.max())*100
-                pill(f"{decline:.0f}% below 72h peak")
-            st.caption(f"72h peak: {num(data.value.max(),3 if unit=='m' else 1,unit)}")
+            cls=" compact" if compact else ""
+            style=" ref" if reference else ""
+            value=num(row.value,3 if unit=="m" else 1,unit)
+            st.markdown(f'<div class="station-metrics{cls}"><div class="metric-main">{value}</div><div class="trend-pill{style}">{note}</div><div class="trend-pill">{trend}</div></div>',unsafe_allow_html=True)
         def graph():
             st.caption("Past 72 hours · "+unit)
             chart(data,unit,code,refs=refs,interval=interval,color="#188278" if code=="tso" else "#187ca4",x_window=(chart_start,chart_end),latest_dot=True)
         if compact:
-            older=df[(df.time<=row.time-pd.Timedelta(hours=1))&(df.time>=row.time-pd.Timedelta(hours=1,minutes=interval))]
-            trend="One-hour change unavailable"
-            if len(older) and older.value.notna().any():
-                change=row.value-ds.latest(older).value
-                direction="Rising" if change>0 else "Falling" if change<0 else "Steady"
-                trend=f"{direction} · {change:+.1f} m³/s / ~1h"
-            peak=data.value.max()
-            if code=="tso":
-                crossed=[(v,n) for v,n in refs if row.value>=v]
-                note=f"At or above {max(crossed)[1]} return flow" if crossed else "Below 2-year return flow"
-                style=" ref" if crossed else ""
-            else:
-                note=f"{(1-row.value/peak)*100:.0f}% below 72h peak" if pd.notna(peak) and peak>0 and row.value<=peak else "72h peak unavailable"
-                style=""
-            st.markdown(f'<div class="tributary-metrics"><div class="metric-main">{num(row.value,1,unit)}</div><div class="trend-pill">{trend}</div><div class="trend-pill{style}">{note}</div><div class="metric-detail">72h peak: {num(peak,1,unit)}</div></div>',unsafe_allow_html=True)
+            metrics()
             graph()
         else:
-            l,r=st.columns([1,2])
-            with l: metrics()
-            with r: graph()
+            left,right=st.columns([1,2])
+            with left: metrics()
+            with right: graph()
         if code=="cox":
-            st.caption("Free spill is uncontrolled overflow, not a downstream flood threshold.")
+            st.caption("Free spill is uncontrolled overflow, not a flood threshold.")
         elif code=="crt":
-            st.caption("10-year return level = 10% annual chance of reaching or exceeding it. Flooding can occur at lower levels.")
+            st.caption("10-year level = 10% annual chance of reaching or exceeding it. Flooding can occur at lower levels.")
         elif code=="tso":
-            st.caption("Return flows are statistical reference values, not warnings.")
+            st.caption("Return flows are reference levels, not flood warnings.")
 
 def rain_panel(now):
     with st.container(border=True,key="panel_rain"):
-        heading("Precipitation at Comox Dam")
         df,row=load_station("cmx",now)
+        heading("Precipitation at Comox Dam",observed=row.time if row is not None else None)
+        station_notice(row,now)
         if df is None: return
         l,r=st.columns([1,2])
         with l:
             value,asof,flag=ds.rain_recent_valid(df,24)
-            st.metric("Past 24 hours (rolling)",precip(value))
+            st.metric("Past 24 hours",precip(value))
             if asof is not None and asof!=row.time:
-                st.caption("Total through "+stamp(asof)+"; newer counter readings need validation.")
+                st.caption("Total through "+stamp(asof))
             any_flags=flag
             for n,label in [(48,"48 hours"),(168,"7 days")]:
                 value,asof,flag=ds.rain_recent_valid(df,n)
@@ -255,9 +311,8 @@ def rain_panel(now):
                 suffix=" · through "+stamp(asof) if asof is not None and asof!=row.time else ""
                 st.caption(f"{label}: {precip(value)}"+suffix)
             coverage=(row.time-df.time.min()).total_seconds()/86400
-            st.caption(f"Available record: {coverage:.1f} days.")
             if any_flags:
-                st.caption("Provisional totals: short gaps or small counter corrections may occur. Larger resets are excluded.")
+                st.caption("Preliminary rainfall totals.")
         with r:
             days=[]
             observed=df.dropna(subset=["value"]).sort_values("time")
@@ -277,7 +332,7 @@ def rain_panel(now):
                     partial=start!=day or end!=day+pd.Timedelta(days=1)
                     status=("Partial through "+stamp(end) if partial else "Complete")+(" · provisional" if gaps else "")
                     days.append((day,value,status))
-            st.caption("Daily precipitation totals (mm) · available days")
+            st.caption("Daily precipitation (mm)")
             if days:
                 daily_df=pd.DataFrame(days,columns=["time","value","coverage"])
                 fig=go.Figure(go.Bar(x=daily_df.time.dt.tz_localize(None),y=daily_df.value,
@@ -287,9 +342,10 @@ def rain_panel(now):
                 fig.update_layout(height=155,margin=dict(l=4,r=8,t=22,b=4),template="plotly_white",
                     xaxis=dict(tickformat="%b %d"),yaxis=dict(rangemode="tozero"),paper_bgcolor="white",plot_bgcolor="#f2f7fa")
                 st.plotly_chart(fig,use_container_width=True,key="rain_daily",config={"displayModeBar":False})
-                st.caption("Lighter bars are partial days. Totals use observed cumulative endpoints; missing boundaries or long gaps are omitted.")
-            else: st.caption("No complete contiguous daily segments available.")
+                st.caption("Lighter bars show part of a day. Missing data are not shown as zero.")
+            else: st.caption("Daily rainfall totals unavailable.")
         with st.expander("Detailed rainfall history & data quality"):
+            st.caption(f"Available record: {coverage:.1f} days. Totals use observed cumulative endpoints; missing boundaries, long gaps or larger resets are excluded. Small counter corrections may affect provisional totals.")
             raw=df.dropna(subset=["value"]).copy()
             raw["change_mm"]=raw.value.diff()
             changes=raw[raw.change_mm<0].tail(10)
@@ -465,7 +521,7 @@ def dashboard():
                         st.metric(day.strftime("%a %b %d"),"—")
             st.caption(f"CHS 07965 · retrieved {stamp(fetched)} · heights above chart datum.")
             if continuous is not None:
-                chart(continuous[(continuous.time>=now)&(continuous.time<end)],"m","tide",refs=[(4.77,"MHHW · 4.77 m")],tide_points=future)
+                chart(continuous[(continuous.time>=now)&(continuous.time<end)],"m","tide",refs=[(4.77,"MHHW · 4.77 m")],tide_points=future,interval=15)
             else:
                 st.info("Continuous predictions unavailable; showing predicted high/low points only.")
                 chart(future,"m","tide_hilo",refs=[(4.77,"MHHW · 4.77 m")],markers=True)
