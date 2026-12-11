@@ -62,15 +62,15 @@ st.markdown("""
 .tide-card .tide-day {font-size:.85rem;font-weight:700;color:#10394b;}
 .tide-card .tide-time {font-size:.85rem;color:#435d69;}
 @media(max-width:640px){.tributary-metrics{min-height:0;}.flow-diagram svg{height:22px;}.water-header .brand{font-size:1rem;}}
+.water-header {position:relative;}
+.water-header .hero-top {display:flex;align-items:flex-start;justify-content:space-between;gap:12px;}
+.water-header .update-stamp {background:rgba(9,47,64,.91);padding:8px 13px;border-radius:8px;text-align:center;flex-shrink:0;line-height:1.4;}
+.water-header .update-date {font-weight:800;font-size:1rem;letter-spacing:.035em;}
+.water-header .update-time {font-size:.75rem;letter-spacing:.025em;color:#fff;}
+.water-header .byline {font-size:.72rem;line-height:1.35;}
+@media(max-width:520px){.water-header .hero-top{flex-wrap:wrap;gap:8px;}.water-header .update-stamp{text-align:left;padding:5px 9px;}.water-header .update-date{font-size:.82rem;}.water-header .update-time{font-size:.69rem;}.water-header .byline{font-size:.67rem;}}
 """ + hero_css + """
 </style>
-<div class="water-header">
-<div class="brand"><a href="https://www.cumberlandmatters.com/" target="_blank" rel="noopener">CUMBERLAND MATTERS</a></div>
-<p class="byline">INDEPENDENT LOCAL WRITING</p>
-<h1>Comox Valley Water Monitor</h1>
-<p>Rainfall · Reservoir · Tributaries · Courtenay River · Harbour</p>
-
-</div>
 """, unsafe_allow_html=True)
 hours = 72  # Fixed rolling history; no observation-history control.
 
@@ -379,7 +379,39 @@ def weather_panel(now):
 @st.fragment(run_every="15m")
 def dashboard():
     now=datetime.now(ds.PT)
-    st.caption(f"Checked {stamp(now)} · 72-hour river and reservoir trends · auto-refresh every 15 min. Individual readings may be older.")
+    # Keep the banner inside the refreshing fragment so the timestamp updates
+    # with the observations. Forecast and tide times must not set this label.
+    observation_times=[]
+    for station in ds.STATIONS:
+        try:
+            observed=ds.latest(observations(station)).time
+            if pd.notna(observed) and observed <= now+timedelta(minutes=5):
+                observation_times.append(observed)
+        except Exception:
+            pass
+    if observation_times:
+        latest_obs=max(observation_times)
+        date_label=latest_obs.strftime("%b %d, %Y").upper()
+        time_label="DATA THROUGH "+latest_obs.strftime("%I:%M %p PT").lstrip("0")
+    else:
+        date_label=now.strftime("%b %d, %Y").upper()
+        time_label="OBSERVATIONS UNAVAILABLE"
+    st.markdown(f"""
+<div class="water-header">
+<div class="hero-top">
+<div>
+<div class="brand"><a href="https://www.cumberlandmatters.com/" target="_blank" rel="noopener">CUMBERLAND MATTERS</a></div>
+<p class="byline">INDEPENDENT LOCAL WRITING BY KEVIN SNADEN</p>
+</div>
+<div class="update-stamp">
+<div class="update-date">{date_label}</div>
+<div class="update-time">{time_label}</div>
+</div>
+</div>
+<h1>Comox Valley Water Monitor</h1>
+<p>Rainfall · Reservoir · Tributaries · Courtenay River · Harbour</p>
+</div>
+""", unsafe_allow_html=True)
     rain_panel(now)
     readings("cox",now,[(135.33,"Free spill · 135.330 m")])
     st.markdown('<div class="flow-split"><div>↓ &nbsp; Reservoir outflow</div><div>Separate watershed</div></div>',unsafe_allow_html=True)
@@ -450,7 +482,7 @@ def dashboard():
         heading("Official sources")
         st.markdown("**Alerts and emergency updates** · [CVRD emergency updates](https://www.comoxvalleyrd.ca/eoc) · [Environment Canada weather alerts](https://weather.gc.ca/warnings/index_e.html?prov=bc) · [BC River Forecast Centre](https://bcrfc.env.gov.bc.ca/warnings/)")
         st.markdown("**Data sources** · [BC Hydro hydrometric data](https://www.bchydro.com/info/res_hydromet/) · [CHS Comox 07965](https://tides.gc.ca/en/stations/07965) · [Open-Meteo forecasts](https://open-meteo.com/)")
-        st.caption("Independent monitoring, not an official warning or forecast. All times Pacific (UTC−7). Provisional observations may be revised; return levels are not safety thresholds. Check official notices for decisions. Not affiliated with the data providers.")
+        st.caption("Auto-refreshes every 15 minutes while open. River and reservoir charts show 72 hours. The banner shows the newest available station observation; individual readings may be older. Independent monitoring, not an official warning or forecast. All times Pacific (UTC−7). Provisional observations may be revised; return levels are not safety thresholds. Check official notices for decisions. Not affiliated with the data providers.")
         st.markdown("[Cumberland Matters](https://www.cumberlandmatters.com/)")
 
 dashboard()
