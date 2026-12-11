@@ -8,6 +8,7 @@ import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 import data_sources as ds
+from watershed_map import watershed_svg
 
 WATER_BLUE = "#187ca4"
 WATER_FILL = "rgba(24,124,164,.15)"
@@ -92,6 +93,17 @@ st.markdown("""
 .weather-days th {text-align:left;font-weight:650;}
 .weather-days thead {background:#f2f7fa;}
 .weather-days td:nth-child(n+3),.weather-days thead th:nth-child(n+3) {text-align:right;}
+.watershed-map svg {display:block;width:min(100%,420px);height:auto;margin:0 auto;}
+.watershed-map .waterways {fill:none;stroke:#187ca4;stroke-width:2.5;stroke-linejoin:round;marker-end:url(#flow-tip);}
+.watershed-map .gauge {fill:white;stroke:#187ca4;stroke-width:2.4;}
+.watershed-map .dam {fill:#10394b;stroke:#10394b;stroke-width:2;}
+.watershed-map .lake {fill:#deeff3;stroke:#187ca4;stroke-width:1.5;}
+.watershed-map .name {fill:#10394b;font-size:12px;font-weight:700;}
+.watershed-map .reading {fill:#086b98;font-size:12px;font-weight:700;}
+.watershed-map .detail {fill:#435d69;font-size:11px;}
+.watershed-map a {text-decoration:none;cursor:pointer;}
+.watershed-map a:focus .name,.watershed-map a:hover .name {text-decoration:underline;}
+.panel-heading[id] {scroll-margin-top:4rem;}
 @media(max-width:520px){
     .weather-metrics {gap:5px;}
     .weather-card .weather-label {font-size:.72rem;overflow-wrap:anywhere;}
@@ -112,13 +124,8 @@ st.markdown("""
 hours = 72  # Fixed rolling history; no observation-history control.
 
 @st.cache_data(ttl=900, show_spinner=False)
-def observations(station):
-    live = ds.hydro(station)
-    try:
-        archive = ds.archived_observations(station)
-    except Exception:
-        archive = None
-    return ds.combine_observations(archive, live) if archive is not None else live
+def observations(_now):
+    return ds.watershed_observations(_now)
 
 @st.cache_data(ttl=3600, show_spinner=False)
 def weather(location):
@@ -148,7 +155,7 @@ def num(value, digits=1, unit=""):
 def chart(df, unit, key, refs=(), bars=False, interval=None, markers=False, tide_points=None, height=165, daily=False, color=WATER_BLUE, x_window=None, latest_dot=False):
     data = df.copy()
     if interval and len(data):
-        data = data.set_index("time").reindex(pd.date_range(data.time.min(), data.time.max(), freq=f"{interval}min")).rename_axis("time").reset_index()
+        data = ds.add_plot_gaps(data, interval)
     x = data.time.dt.tz_localize(None)
     kwargs = dict(x=x, y=data.value, hovertemplate=CHART_TIME+"<br>%{y:.3f} "+unit+"<extra></extra>")
     elevation=key in ("cox","crt")
@@ -217,7 +224,7 @@ def chart(df, unit, key, refs=(), bars=False, interval=None, markers=False, tide
                 annotation_text=label, annotation_position="top left",
             )
     fig.update_layout(height=height, margin=dict(l=4,r=72 if show_elevation_label else 12,t=18,b=4),
-                      yaxis_title=None if key in ds.STATIONS else unit,
+                      yaxis_title=None if key in ds.PRIMARY else unit,
                       xaxis=dict(type="date", tickformat="%b %d" if daily else "%-I:%M %p\n%b %d"),
                       showlegend=False, hovermode="closest", template="plotly_white", yaxis=dict(rangemode="normal", fixedrange=False),
                       font=dict(color="#10394b"), paper_bgcolor="white", plot_bgcolor="#f2f7fa")
@@ -230,28 +237,15 @@ def chart(df, unit, key, refs=(), bars=False, interval=None, markers=False, tide
         )
     st.plotly_chart(fig, use_container_width=True, key=key, config={"displaylogo":False,"displayModeBar":False})
 
-def load_station(code, now):
-    try:
-        df=observations(code)
-        return df,ds.latest(df)
-    except Exception:
-        return None,None
-
 def station_notice(row,now):
     if row is None:
         st.warning("Readings temporarily unavailable.")
         return
     age=(now-row.time).total_seconds()/60
-    if age>90:
-        total_minutes=int(round(age))
-        delay_hours,delay_minutes=divmod(total_minutes,60)
-        parts=[f"{delay_hours} {'hour' if delay_hours==1 else 'hours'}"] if delay_hours else []
-        if delay_minutes:
-            parts.append(f"{delay_minutes} {'minute' if delay_minutes==1 else 'minutes'}")
-        st.warning("Latest reading is "+" ".join(parts)+" old.")
-    elif age< -5:
-        st.warning("Observation time needs checking.")
-def heading(label, bridge=False, observed=None):
+    if age > 90:
+        st.warning(ds.reading_age(row.time, now) + ".")
+
+def heading(label, bridge=False, observed=None, anchor=None):
     icon = ('<svg class="bridge-icon" viewBox="0 0 48 25" aria-hidden="true" fill="none" stroke="#9dd9c8" stroke-width="1.7" stroke-linejoin="round">'
             '<path d="M2 20H46M4 18L11 5H37L44 18M4 18H44M11 5L18 18L24 5L30 18L37 5M11 5V18M24 5V18M37 5V18M2 23H46"/></svg>') if bridge else ""
     when=""
@@ -259,7 +253,8 @@ def heading(label, bridge=False, observed=None):
         date=observed.strftime("%b %d")
         clock=observed.strftime("%I:%M %p").lstrip("0")
         when=f'<span class="station-time">Observed {date} · {clock} PT</span>'
-    st.markdown(f'<div class="panel-heading"><span class="station-title">{icon}{label}</span>{when}</div>',unsafe_allow_html=True)
+    anchor_html = f' id="{escape(anchor, quote=True)}"' if anchor else ""
+    st.markdown(f'<div class="panel-heading"{anchor_html}><span class="station-title">{icon}{label}</span>{when}</div>',unsafe_allow_html=True)
 
 def pill(label, reference=False):
     st.markdown(f'<div class="trend-pill{" ref" if reference else ""}">{label}</div>',unsafe_allow_html=True)
@@ -271,35 +266,37 @@ def arrow(label, confluence=False):
     else:
         st.markdown(f'<div class="flow-arrow">↓ &nbsp;{label}</div>',unsafe_allow_html=True)
 
-def change_24h(df,row,interval,unit):
-    target=row.time-pd.Timedelta(hours=24)
-    before=df[(df.time<=target)&(df.time>=target-pd.Timedelta(minutes=interval))]
-    if not before.value.notna().any():
-        return "24-hour change unavailable"
-    previous=ds.latest(before)
-    delta=row.value-previous.value
+def change_label(df, row, interval, unit, period=24):
+    duration = "1 hour" if period == 1 else f"{period} hours"
+    change = ds.change_since(df, row, period, interval)
+    if change is None:
+        return f"{period}-hour change unavailable"
+    delta, exact = change
+    if not exact:
+        duration = "about " + duration
     display_unit="cm" if unit=="m" else unit
     magnitude=abs(delta)*(100 if unit=="m" else 1)
-    duration="24 hours" if previous.time==target else "about 24 hours"
     if magnitude<0.05:
         return f"No change in {duration}"
     direction = "Up" if delta > 0 else "Down"
     amount = "less than 1" if magnitude < 0.5 else f"{magnitude:,.0f}"
     return f"{direction} {amount} {display_unit} in {duration}"
 
-def readings(code,now,refs=(),compact=False,shared_end=None):
+def readings(snapshot, code, now, refs=(), compact=False, shared_end=None):
     names={"cox":"Comox Lake reservoir","puc2":"Puntledge River at Courtenay",
            "tso":"Tsolum River near Courtenay","crt":"Courtenay River · 5th Street Bridge"}
     name,unit,interval=ds.STATIONS[code]
+    anchors = {"cox": "comox-lake", "puc2": "puntledge", "tso": "tsolum", "crt": "courtenay-bridge"}
     with st.container(border=True,key="panel_"+code):
-        df,row=load_station(code,now)
-        heading(names[code],bridge=code=="crt",observed=row.time if row is not None else None)
+        df, row = ds.available_measurement(snapshot, code, now)
+        heading(names[code], bridge=code=="crt", observed=row.time if row is not None else None,
+                anchor=anchors[code])
         station_notice(row,now)
         if df is None: return
         chart_end=shared_end if shared_end is not None else row.time
         chart_start=chart_end-pd.Timedelta(hours=hours)
         data=df[(df.time>=chart_start)&(df.time<=chart_end)].copy()
-        trend=change_24h(df,row,interval,unit)
+        trend=change_label(df,row,interval,unit)
         reference=False
         if code=="cox":
             diff=(135.33-row.value)*100
@@ -353,9 +350,9 @@ def readings(code,now,refs=(),compact=False,shared_end=None):
         elif code=="tso":
             st.caption("Return flows are reference levels, not flood warnings.")
 
-def rain_panel(now):
+def rain_panel(snapshot, now):
     with st.container(border=True,key="panel_rain"):
-        df,row=load_station("cmx",now)
+        df,row=ds.available_measurement(snapshot,"cmx",now)
         heading("Precipitation at Comox Dam",observed=row.time if row is not None else None)
         station_notice(row,now)
         if df is None: return
@@ -539,19 +536,166 @@ def weather_panel(now):
     except Exception:
         st.warning("Weather forecast temporarily unavailable.")
 
+def watershed_overview(snapshot, now):
+    with st.container(border=True, key="panel_watershed"):
+        heading("Watershed overview")
+        network, summary = st.columns([3, 2])
+        with network:
+            st.markdown(watershed_svg(snapshot, now, stamp), unsafe_allow_html=True)
+        with summary:
+            st.caption("Downstream flow follows the blue lines. Arrows next to readings show the 24-hour change.")
+            puntledge, _ = ds.available_measurement(snapshot, "puc2", now)
+            tsolum, _ = ds.available_measurement(snapshot, "tso", now)
+            matched = None
+            if puntledge is not None and tsolum is not None:
+                start = now - pd.Timedelta(hours=hours)
+                matched = ds.comparable_discharge(puntledge[puntledge.time >= start], tsolum[tsolum.time >= start])
+            st.markdown("**Estimated discharge entering the Courtenay River**")
+            if matched is not None and not matched.empty:
+                row = matched.iloc[-1]
+                st.metric("Puntledge + Tsolum", num(row.value, 0, "m³/s"), label_visibility="collapsed")
+                st.caption("Both gauges at " + stamp(row.time))
+                station_notice(row, now)
+            else:
+                st.caption("No matching Puntledge and Tsolum readings in the past 72 hours.")
+            st.caption("The estimate adds readings from the same time. Browns River is already included in the lower Puntledge reading. Travel time and runoff below the gauges can affect the flow at the confluence.")
+            st.caption("[Watershed and gauge locations · CVRD flood mapping](https://www.comoxvalleyrd.ca/sites/default/files/2023-01/Appendix%20D%20TM3B%20Courtenay%20River%20Fluvial%20Modelling%2020210423_compressed.pdf#page=6)")
+
+def cruickshank_panel(snapshot, now):
+    with st.container(border=True, key="panel_cru"):
+        frame, row = ds.available_measurement(snapshot, "cru", now)
+        heading("Cruickshank River · upper watershed", observed=row.time if row is not None else None,
+                anchor="cruickshank")
+        station_notice(row, now)
+        if row is not None:
+            left, right = st.columns([1, 2])
+            with left:
+                st.metric("Discharge", num(row.value, 1, "m³/s"))
+                pill(change_label(frame, row, 5, "m³/s", period=1))
+                pill(change_label(frame, row, 5, "m³/s"))
+            with right:
+                end = row.time
+                start = end - pd.Timedelta(hours=hours)
+                st.caption("**Discharge (m³/s)** · Past 72 hours")
+                chart(frame[frame.time >= start], "m³/s", "cru", interval=5,
+                      x_window=(start, end), latest_dot=True)
+        st.caption("Cruickshank is one of several rivers and creeks that feed Comox Lake.")
+
+def discharge_comparison(snapshot, now, end):
+    series = [
+        ("puc2", "Lower Puntledge", "#187ca4", "solid"),
+        ("tso", "Tsolum River", "#28517b", "solid"),
+        ("brn", "Browns River", "#267c73", "dot"),
+        ("pud2", "Puntledge below diversion", "#755b94", "dash"),
+    ]
+    with st.container(border=True, key="panel_comparison"):
+        heading("River discharge comparison", anchor="discharge-comparison")
+        st.caption("**Discharge (m³/s)** · Past 72 hours")
+        start = end - pd.Timedelta(hours=hours)
+        fig = go.Figure()
+        missing = []
+        for code, name, color, dash in series:
+            frame, row = ds.available_measurement(snapshot, code, now)
+            if row is None or row.time < start:
+                missing.append(name)
+                continue
+            window = frame[(frame.time >= start) & (frame.time <= end)]
+            window = ds.add_plot_gaps(window, 5)
+            fig.add_scatter(
+                x=window.time.dt.tz_localize(None), y=window.value, name=name,
+                mode="lines+markers" if window.value.count() == 1 else "lines",
+                line=dict(color=color, dash=dash, width=2), connectgaps=False,
+                hovertemplate=CHART_TIME + "<br>%{y:,.1f} m³/s<extra>%{fullData.name}</extra>",
+            )
+        if fig.data:
+            fig.update_layout(
+                height=245, margin=dict(l=4, r=12, t=8, b=4), template="plotly_white",
+                xaxis=dict(tickformat="%-I %p\n%b %d", dtick=12 * 60 * 60 * 1000,
+                           range=[start.tz_localize(None), end.tz_localize(None)]),
+                yaxis=dict(rangemode="tozero"), legend=dict(orientation="h"),
+                paper_bgcolor="white", plot_bgcolor="#f2f7fa", font=dict(color="#10394b"),
+            )
+            st.plotly_chart(fig, use_container_width=True, key="discharge_comparison",
+                            config={"displayModeBar": False})
+        if missing:
+            st.caption("Unavailable in this window: " + ", ".join(missing) + ".")
+        st.caption(
+            "Below diversion measures flow in the river channel after water is diverted to the powerhouse. "
+            "[BC Hydro publishes projected dam discharge](https://www.bchydro.com/energy-in-bc/operations/transmission-reservoir-data/reservoir-discharges/comox-dam.html)."
+        )
+
+def station_history(snapshot, now):
+    stations = {
+        "brn": "Browns River", "dove": "Dove Creek", "pud2": "Puntledge below diversion",
+        "cru": "Cruickshank River", "puc2": "Lower Puntledge", "tso": "Tsolum River",
+        "cmx": "Comox Dam Forebay",
+    }
+    fields = {
+        "discharge": "Discharge", "level": "Water level", "air_temperature": "Air temperature",
+        "water_temperature": "Water temperature",
+    }
+    historical_ids = {
+        "brn": "08HB025", "dove": "08HB075", "pud2": "08HB084",
+        "cru": "08HB074", "puc2": "08HB006", "tso": "08HB011",
+    }
+    st.html('<div id="station-history"></div>')
+    with st.expander("More station readings"):
+        left, right = st.columns(2)
+        with left:
+            code = st.selectbox("Station", list(stations), format_func=stations.get, key="detail_station")
+        measurements = ("level", "discharge") if code == "dove" else tuple(ds.HYDRO_FIELDS[code])
+        choices = [field for field in measurements if field in fields]
+        with right:
+            field = st.selectbox(
+                "Measurement", choices, index=choices.index("discharge") if "discharge" in choices else 0,
+                format_func=fields.get, key=f"detail_measurement_{code}",
+            )
+        frame, row = ds.available_measurement(snapshot, code, now, field)
+        if row is None:
+            station_notice(row, now)
+            return
+        unit = ds.MEASUREMENT_UNITS[field]
+        st.metric(fields[field], num(row.value, 3 if unit == "m" else 1, unit))
+        st.caption(f"Observed {stamp(row.time)} · {ds.reading_age(row.time, now).lower()}")
+        if field == "level":
+            st.caption("Heights use this gauge’s reference level.")
+        end = row.time
+        start = end - pd.Timedelta(hours=hours)
+        interval = 60 if field == "water_temperature" else 15 if code == "cmx" else 5
+        chart(frame[frame.time >= start], unit, "station_detail", interval=interval,
+              x_window=(start, end), latest_dot=True)
+        if code in historical_ids:
+            st.caption(f"[Historical daily records · Water Survey of Canada](https://wateroffice.ec.gc.ca/report/historical_e.html?stn={historical_ids[code]})")
+
+def harbour_observations(snapshot, now):
+    with st.container(border=True, key="panel_goose"):
+        frame, row = ds.available_measurement(snapshot, "cgs2", now)
+        heading("Comox Harbour · observed water level", observed=row.time if row is not None else None,
+                anchor="goose-spit")
+        station_notice(row, now)
+        if row is not None:
+            left, right = st.columns([1, 2])
+            with left:
+                st.metric("Goose Spit 2", num(row.value, 3, "m"))
+            with right:
+                end = row.time
+                start = end - pd.Timedelta(hours=hours)
+                st.caption("**Water level at the gauge (m)** · Past 72 hours")
+                chart(frame[frame.time >= start], "m", "cgs2", interval=5,
+                      x_window=(start, end), latest_dot=True)
+        st.caption("BC Hydro / Water Survey of Canada · Goose Spit 2 (08HBX87). Its height reference has not been verified against the chart datum used for the tide predictions below.")
+
 @st.fragment(run_every="15m")
 def dashboard():
     now=datetime.now(ds.PT)
+    snapshot = observations(now)
     # Keep the banner inside the refreshing fragment so the timestamp updates
     # with the observations. Forecast and tide times must not set this label.
     observation_times=[]
-    for station in ds.STATIONS:
-        try:
-            observed=ds.latest(observations(station)).time
-            if pd.notna(observed) and observed <= now+timedelta(minutes=5):
-                observation_times.append(observed)
-        except Exception:
-            pass
+    for station in snapshot:
+        _, row = ds.available_measurement(snapshot, station, now)
+        if row is not None:
+            observation_times.append(row.time)
     if observation_times:
         latest_obs=max(observation_times)
         date_label=latest_obs.strftime("%b %d, %Y").upper()
@@ -575,22 +719,27 @@ def dashboard():
 <p>Rainfall · Reservoir · Tributaries · Courtenay River · Harbour</p>
 </div>
 """, unsafe_allow_html=True)
-    rain_panel(now)
-    readings("cox",now,[(135.33,"Free spill · 135.330 m")])
-    st.markdown('<div class="flow-split"><div>↓ &nbsp; Reservoir outflow</div><div>Separate watershed</div></div>',unsafe_allow_html=True)
+    watershed_overview(snapshot, now)
+    rain_panel(snapshot, now)
+    cruickshank_panel(snapshot, now)
+    readings(snapshot, "cox", now, [(135.33,"Free spill · 135.330 m")])
     ends=[]
-    for code in ("puc2","tso"):
-        try: ends.append(ds.latest(observations(code)).time)
-        except Exception: pass
+    for code in ("puc2", "tso", "brn", "pud2"):
+        _, row = ds.available_measurement(snapshot, code, now)
+        if row is not None:
+            ends.append(row.time)
     shared_end=max(ends) if ends else pd.Timestamp(now)
+    discharge_comparison(snapshot, now, shared_end)
+    st.markdown('<div class="flow-split"><div>↓ &nbsp; Lower Puntledge watershed</div><div>Tsolum watershed</div></div>',unsafe_allow_html=True)
     left,right=st.columns(2)
     with left:
-        readings("puc2",now,compact=True,shared_end=shared_end)
+        readings(snapshot, "puc2", now, compact=True, shared_end=shared_end)
     with right:
-        readings("tso",now,[(185.2,"2-year"),(235.5,"5-year"),(262.0,"10-year")],compact=True,shared_end=shared_end)
+        readings(snapshot, "tso", now, [(185.2,"2-year"),(235.5,"5-year"),(262.0,"10-year")], compact=True, shared_end=shared_end)
     arrow("Confluence",confluence=True)
-    readings("crt",now,[(4.185,"10-year · 4.185 m")])
+    readings(snapshot, "crt", now, [(4.185,"10-year · 4.185 m")])
     arrow("Downstream to the estuary")
+    harbour_observations(snapshot, now)
     with st.container(border=True,key="panel_tides"):
         heading("Comox Harbour · predicted tides")
         try:
@@ -599,12 +748,22 @@ def dashboard():
             # Identify highs relative to the neighboring predicted extremes.
             classified=hilo.copy()
             classified["high"]=(classified.value>classified.value.shift(1))&(classified.value>classified.value.shift(-1))
+            classified["low"]=(classified.value<classified.value.shift(1))&(classified.value<classified.value.shift(-1))
             st.caption("Highest predicted tide by day")
             highs=classified[(classified.time>=now)&(classified.time<end)&classified.high]
             dates=list(dict.fromkeys(highs.time.dt.date))[:3]
             if dates:
                 end=pd.Timestamp(dates[-1],tz=ds.PT)+pd.Timedelta(days=1)
             future=hilo[(hilo.time>=now)&(hilo.time<end)].copy()
+            next_low = classified[(classified.time >= now) & classified.low]
+            if dates and not highs.empty:
+                next_high = highs.iloc[0]
+                first_day = highs[highs.time.dt.date == dates[0]]
+                if next_high.time != first_day.loc[first_day.value.idxmax()].time:
+                    st.caption(f"Next high tide · {stamp(next_high.time)} · {num(next_high.value, 3, 'm')}")
+            if not next_low.empty:
+                low = next_low.iloc[0]
+                st.caption(f"Next low tide · {stamp(low.time)} · {num(low.value, 3, 'm')}")
             for col,day in zip(st.columns(3),dates):
                 options=highs[highs.time.dt.date==day]
                 with col:
@@ -625,13 +784,14 @@ def dashboard():
         except Exception:
             st.warning("Tide predictions temporarily unavailable.")
         st.caption("Mean Higher High Water: 4.77 m (CHS station 07965; chart datum), a tidal reference, not a flood threshold. High tides can slow drainage into the estuary. Actual levels may differ due to weather and storm surge. Not for navigation.")
+    station_history(snapshot, now)
     with st.container(border=True,key="panel_weather"):
         heading("Courtenay · weather outlook")
         weather_panel(now)
     with st.container(border=True,key="panel_sources"):
         heading("Official sources")
         st.markdown("**Alerts and emergency updates** · [CVRD emergency updates](https://www.comoxvalleyrd.ca/eoc) · [Environment Canada weather alerts](https://weather.gc.ca/warnings/index_e.html?prov=bc) · [BC River Forecast Centre](https://bcrfc.env.gov.bc.ca/warnings/)")
-        st.markdown("**Data sources** · [BC Hydro hydrometric data](https://www.bchydro.com/info/res_hydromet/) · [CHS Comox 07965](https://tides.gc.ca/en/stations/07965) · [Open-Meteo forecasts](https://open-meteo.com/)")
+        st.markdown("**Data sources** · [BC Hydro hydrometric data](https://www.bchydro.com/info/res_hydromet/) · [Water Survey of Canada · Dove Creek](https://wateroffice.ec.gc.ca/report/real_time_e.html?stn=08HB075) · [CHS Comox 07965](https://tides.gc.ca/en/stations/07965) · [Open-Meteo forecasts](https://open-meteo.com/)")
         st.caption(f"Last checked {stamp(now)}. Auto-refreshes every 15 minutes while open.")
         st.caption("River and reservoir charts show 72 hours. Breaks in the lines mean readings are missing. The banner shows the newest available station observation; individual readings may be older. Independent monitoring, not an official warning or forecast. All times Pacific (UTC−7). Provisional observations may be revised; return levels are not safety thresholds. Check official notices for decisions. Not affiliated with the data providers.")
         st.markdown("[Cumberland Matters](https://www.cumberlandmatters.com/)")

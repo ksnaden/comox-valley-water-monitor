@@ -24,7 +24,16 @@ streamlit run app.py
 - Open-Meteo: https://open-meteo.com/en/docs ; modelled conditions and forecasts, not measured rainfall.
 - Emergency notices: https://www.comoxvalleyrd.ca/eoc
 
-Observation histories: 12, 24, 48 and 168 hours, ending at each station's latest valid observation. Pacific Time (UTC-7) as labelled by current BC Hydro PCT feeds. Gaps are not filled. Rainfall totals are suppressed when coverage is incomplete or the counter resets. Automatic refresh while the app is open; shared cache TTLs of 15 minutes (hydro), one hour (weather), six hours (tides).
+River and reservoir charts show 72 hours. BC Hydro timestamps are converted from their explicitly labelled source offsets to current BC Pacific Time (UTC−7). The Dove Creek feed supplies UTC directly. Gaps are shown as gaps and each measurement has its own timestamp. Rainfall continues to use validated rolling totals from the cumulative gauge. Shared cache TTLs are 15 minutes for observations, one hour for weather and six hours for tides.
+
+## Watershed expansion
+
+- BC Hydro / Water Survey of Canada supplies Browns River (BRN / 08HB025), Cruickshank River (CRU / 08HB074), both Puntledge gauges, Tsolum, and Goose Spit 2 (CGS2 / 08HBX87). Comox Dam Forebay also supplies air temperature. Additional measurements are read from the same cached file as their station's primary reading.
+- [Water Survey of Canada GeoMet](https://api.weather.gc.ca/collections/hydrometric-realtime) supplies Dove Creek near the mouth (08HB075). The station selector links to federal historical records for the supported river gauges.
+- The Courtenay River estimate adds only lower Puntledge and Tsolum flow readings with an exact time match. It does not adjust for travel time or local runoff below the gauges. The lower Puntledge gauge already includes Browns River.
+- Cruickshank is one contributor to Comox Lake. The CVRD study describes historical, back-calculated total lake inflow supplied by BC Hydro, but we did not identify a public live series. The below-diversion gauge is downstream of the diversion dam on the river route, and the public [BC Hydro dam-discharge page](https://www.bchydro.com/energy-in-bc/operations/transmission-reservoir-data/reservoir-discharges/comox-dam.html) describes projected discharge.
+- Observed Goose Spit 2 levels use the gauge values as supplied. Display them separately from CHS 07965 predictions until the gauge's vertical reference and an appropriate tie to chart datum are documented.
+- The schematic uses the [CVRD Courtenay River Fluvial Modelling report](https://www.comoxvalleyrd.ca/sites/default/files/2023-01/Appendix%20D%20TM3B%20Courtenay%20River%20Fluvial%20Modelling%2020210423_compressed.pdf) (Figures 1 and 2) and the [CVRD watershed materials](https://www.comoxvalleyrd.ca/watershed) for the Perseverance Creek branch. Figure 1 and the station table identify Browns River as 08HB025.
 
 ## Limitations
 Automated provisional measurements and forecasts may be inaccurate or delayed. The app labels source failures and stale observations; thresholds are not warnings. Courtenay weather is a point forecast, not a watershed-wide precipitation forecast. The seven-day forecast and continuous tide predictions are subject to source coverage. Current integrations require live smoke testing on Streamlit; synthetic parser regression tests do not verify live endpoints. No operational flood decisions should rely on this dashboard alone.
