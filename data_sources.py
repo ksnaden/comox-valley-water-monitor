@@ -61,19 +61,26 @@ def latest(df):
 def rain_between(df, start, end):
     """Difference of a cumulative counter between exact observed endpoints.
     Missing interior readings do not erase accumulated precipitation.
-    Reject observed counter decreases; flag interior gaps separately.
+    Allow limited one-mm counter corrections; flag gaps and corrections.
     """
     observed = df.dropna(subset=["value"]).sort_values("time")
     values = observed[(observed.time >= start) & (observed.time <= end)]
     if len(values) < 2 or values.time.iloc[0] != start or values.time.iloc[-1] != end:
         return None, False
-    if (values.value.diff().dropna() < 0).any():
-        return None, False
+    changes = values.value.diff().dropna()
+    # The public gauge is reported at whole-mm resolution and can fluctuate
+    # downward by one count. Preserve the net counter change, not a sum of
+    # positive increments (which would overcount). Treat larger decreases as
+    # ambiguous resets and suppress the total.
+    corrections = (changes < 0).any()
+    if (changes < -1).any() or -changes[changes < 0].sum() > 2:
+        return None, True
     gaps = (values.time.diff().dropna() != pd.Timedelta(minutes=15)).any()
     # With a long outage a reset could be hidden; do not silently bridge it.
     if (values.time.diff().dropna() > pd.Timedelta(hours=2)).any():
         return None, True
-    return float(values.value.iloc[-1] - values.value.iloc[0]), bool(gaps)
+    net = float(values.value.iloc[-1] - values.value.iloc[0])
+    return (net if net >= 0 else None), bool(gaps or corrections)
 
 def rain_total_info(df, hours):
     end = latest(df).time
@@ -149,3 +156,15 @@ def archived_observations(station, days=9):
         df["value"] = pd.to_numeric(df.value, errors="coerce")
         frames.append(df[["time","value"]])
     return combine_observations(*frames) if frames else None
+
+
+def rain_recent_valid(df, hours, max_age_hours=6):
+    """Return a measured rolling total at the most recent usable endpoint."""
+    end = latest(df).time
+    candidates = df.dropna(subset=["value"])
+    candidates = candidates[candidates.time >= end-pd.Timedelta(hours=max_age_hours)]
+    for stamp in candidates.time.sort_values(ascending=False):
+        value, provisional = rain_between(df, stamp-pd.Timedelta(hours=hours), stamp)
+        if value is not None:
+            return value, stamp, provisional
+    return None, None, True
