@@ -1,0 +1,42 @@
+name: Archive station readings
+on:
+  schedule:
+    - cron: '23 * * * *'
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: water-history
+  cancel-in-progress: false
+jobs:
+  collect:
+    if: vars.HYDRO_ARCHIVE_PERMISSION == 'confirmed'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: data-history
+          path: archive
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install pandas requests
+      - name: Collect observations
+        id: collect
+        continue-on-error: true
+        run: python archive_readings.py --permission-confirmed --root archive/history
+      - name: Save valid readings
+        run: |
+          cd archive
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if [ -d history ]; then git add history; fi
+          if ! git diff --cached --quiet; then
+            git commit -m "Archive station readings $(date -u +%F_%H%M)"
+            git push origin data-history
+          fi
+      - name: Report collection failures
+        if: steps.collect.outcome == 'failure'
+        run: exit 1
