@@ -166,18 +166,32 @@ def chart(df, unit, key, refs=(), bars=False, interval=None, markers=False, tide
             else:
                 fig.add_trace(go.Scatter(x=sx,y=segment.value,mode="markers",
                     marker=dict(color=color,size=5),hovertemplate=kwargs["hovertemplate"]))
-    if latest_dot and data.value.notna().any():
-        last=data.dropna(subset=["value"]).iloc[-1]
+    show_elevation_label = key == "cox" and latest_dot and not valid.empty
+    if latest_dot and not valid.empty:
+        last = valid.iloc[-1]
         fig.add_trace(go.Scatter(x=[last.time.tz_localize(None)],y=[last.value],
             mode="markers",marker=dict(color=color,size=8,line=dict(color="#ffffff",width=1)),
             hovertemplate="%{x|%b %d %H:%M} PT<br>%{y:.3f} "+unit+"<extra>Latest observation</extra>"))
+        if show_elevation_label:
+            fig.add_annotation(
+                xref="paper", x=1, yref="y", y=last.value, xanchor="left", xshift=5,
+                text=f"<b>{num(last.value, 3, unit)}</b>", showarrow=False,
+                font=dict(color="#086b98", size=12),
+            )
     if tide_points is not None and len(tide_points):
         fig.add_trace(go.Scatter(x=tide_points.time.dt.tz_localize(None), y=tide_points.value,
             mode="markers", marker=dict(color="#10394b",size=6),
             hovertemplate="%{x|%b %d %H:%M} PT<br>%{y:.3f} m<extra>High / low tide</extra>"))
+    # Give nearby Tsolum thresholds different horizontal label positions.
+    tsolum_positions = {"2-year": "top left", "5-year": "top", "10-year": "top right"}
     for level, label in refs:
-        fig.add_hline(y=level, line_dash="dash", line_color="#b46e28", annotation_text=label, annotation_position="top left")
-    fig.update_layout(height=height, margin=dict(l=4,r=12,t=18,b=4), yaxis_title=unit,
+        position = tsolum_positions.get(label, "top left") if key == "tso" else "top left"
+        fig.add_hline(
+            y=level, line_dash="dash", line_color="#b46e28",
+            annotation_text=label, annotation_position=position,
+        )
+    fig.update_layout(height=height, margin=dict(l=4,r=72 if show_elevation_label else 12,t=18,b=4),
+                      yaxis_title=None if key in ds.STATIONS else unit,
                       xaxis=dict(tickformat="%b %d" if daily else "%b %d<br>%H:%M"),
                       showlegend=False, hovermode="closest", template="plotly_white", yaxis=dict(rangemode="normal", fixedrange=False),
                       font=dict(color="#10394b"), paper_bgcolor="white", plot_bgcolor="#f2f7fa")
@@ -288,7 +302,13 @@ def readings(code,now,refs=(),compact=False,shared_end=None):
             value=num(row.value,3 if unit=="m" else 1,unit)
             st.markdown(f'<div class="station-metrics{cls}"><div class="metric-main">{value}</div><div class="trend-pill{style}">{note}</div><div class="trend-pill">{trend}</div></div>',unsafe_allow_html=True)
         def graph():
-            st.caption("Past 72 hours · "+unit)
+            if code == "cox":
+                label = f"**Reservoir elevation ({unit})** · Recorded observations"
+            elif code == "crt":
+                label = f"**River level ({unit})**"
+            else:
+                label = f"**Discharge ({unit})**"
+            st.caption(label + " · Past 72 hours")
             chart(data,unit,code,refs=refs,interval=interval,x_window=(chart_start,chart_end),latest_dot=True)
         if compact:
             metrics()
