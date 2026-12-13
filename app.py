@@ -13,6 +13,7 @@ import plotly.graph_objects as go
 import streamlit as st
 
 import data_sources as ds
+from station_photos import beside_photo, thumbnail_styles
 from watershed_map import watershed_svg
 
 # The reference lines and the summaries must use the same values and units.
@@ -46,7 +47,9 @@ for photo, mime in [
         break
 # Keep the photograph last so it overrides the solid background when available.
 stylesheet = (Path(__file__).parent / "assets" / "dashboard.css").read_text(encoding="utf-8")
-st.markdown(f"<style>\n{stylesheet}{hero_css}\n</style>", unsafe_allow_html=True)
+st.markdown(
+    f"<style>\n{stylesheet}{thumbnail_styles()}{hero_css}\n</style>", unsafe_allow_html=True
+)
 
 
 @st.cache_resource
@@ -337,7 +340,12 @@ def chart(
             )
     fig.update_layout(
         height=205,
-        margin={"l": 4, "r": 54 if latest_dot else 12, "t": 35 if latest_dot else 26, "b": 4},
+        margin={
+            "l": 4,
+            "r": (66 if key == "cox" else 54) if latest_dot else 12,
+            "t": 35 if latest_dot else 26,
+            "b": 4,
+        },
         yaxis_title=None if latest_dot or key == "tide" else unit,
         xaxis={"type": "date", "tickformat": "%-I:%M %p\n%b %d"},
         showlegend=False,
@@ -486,10 +494,12 @@ def readings(snapshot, code, now, refs=(), compact=False, shared_end=None, tide_
             cls = " compact" if compact else ""
             style = " ref" if reference else ""
             value = num(row.value, 3 if unit == "m" else 1, unit)
-            st.markdown(
-                f'<div class="station-metrics{cls}"><div class="metric-main">{value}</div><div class="trend-pill{style}">{note}</div><div class="trend-pill">{trend}</div></div>',
-                unsafe_allow_html=True,
-            )
+            with beside_photo(code):
+                st.html(
+                    f'<div class="station-metrics{cls}"><div class="metric-main">{value}</div>'
+                    f'<div class="trend-pill{style}">{note}</div>'
+                    f'<div class="trend-pill">{trend}</div></div>'
+                )
 
         def graph():
             if code == "cox":
@@ -936,8 +946,11 @@ def cruickshank_panel(snapshot, now, end):
         heading("Cruickshank River · upper watershed", row=row, now=now, anchor="cruickshank")
         if row is not None:
             left, right = st.columns([1, 2])
-            with left:
-                st.metric("Discharge", num(row.value, 1, "m³/s"))
+            with left, beside_photo("cru"):
+                st.html(
+                    '<div class="station-metrics"><small>Discharge</small>'
+                    f'<div class="metric-main">{num(row.value, 1, "m³/s")}</div></div>'
+                )
                 pill(change_label(frame, row, 5, "m³/s"))
             with right:
                 start = end - pd.Timedelta(hours=ds.HISTORY_HOURS)
@@ -956,10 +969,10 @@ def cruickshank_panel(snapshot, now, end):
 def discharge_comparison(snapshot, now, end):
     """Overlay the gauges on one time axis and retain breaks in each series independently."""
     series = [
+        ("pud2", "Puntledge below diversion", "#755b94", "dash"),
+        ("brn", "Browns River", "#267c73", "dot"),
         ("puc2", "Lower Puntledge", "#187ca4", "solid"),
         ("tso", "Tsolum River", "#28517b", "solid"),
-        ("brn", "Browns River", "#267c73", "dot"),
-        ("pud2", "Puntledge below diversion", "#755b94", "dash"),
     ]
     with st.container(border=True, key="panel_comparison"):
         heading("River discharge comparison", anchor="discharge-comparison")
@@ -989,16 +1002,18 @@ def discharge_comparison(snapshot, now, end):
             )
         if fig.data:
             fig.update_layout(
-                height=245,
+                height=280,
                 margin={"l": 4, "r": 12, "t": 8, "b": 4},
                 template="plotly_white",
                 xaxis={
                     "tickformat": "%-I %p\n%b %d",
+                    "tickfont": {"size": 10},
                     "dtick": 12 * 60 * 60 * 1000,
                     "range": [start.tz_localize(None), end.tz_localize(None)],
                 },
                 yaxis={"rangemode": "tozero"},
-                legend={"orientation": "h"},
+                # Keep the wrapped legend below both lines of Pacific date and time labels.
+                legend={"orientation": "h", "yanchor": "top", "y": -0.32, "traceorder": "normal"},
                 paper_bgcolor="white",
                 plot_bgcolor="#f2f7fa",
                 font={"color": "#10394b"},
@@ -1021,13 +1036,26 @@ def discharge_comparison(snapshot, now, end):
 
 
 def additional_gauges(snapshot, now, end):
-    # Only the station selected by its in-page map link is expanded.
+    # A map link and its photo row link both reveal the same full chart.
     start = end - pd.Timedelta(hours=ds.HISTORY_HOURS)
-    for code, label in [
-        ("dove", "Dove Creek"),
+    gauges = [
         ("pud2", "Puntledge below diversion"),
         ("brn", "Browns River"),
-    ]:
+        ("dove", "Dove Creek"),
+    ]
+    with st.container(border=True, key="panel_tributaries"):
+        for col, (code, label) in zip(st.columns(len(gauges)), gauges, strict=True):
+            _, row = ds.available_measurement(snapshot, code, now)
+            value = num(row.value, 1, "m³/s") if row is not None else "Unavailable"
+            when = status(row, now) if row is not None else ""
+            with col, beside_photo(code):
+                st.markdown(
+                    f'<a class="gauge-summary" href="#{code}" target="_self">'
+                    f"<b>{label}</b><strong>{value}</strong><small>{when}</small>"
+                    "<span>View chart ↓</span></a>",
+                    unsafe_allow_html=True,
+                )
+    for code, label in gauges:
         with st.container(key="extra_" + code):
             frame, row = ds.available_measurement(snapshot, code, now)
             heading(label, anchor=code, row=row, now=now)
@@ -1128,8 +1156,11 @@ def harbour_observations(snapshot, now, end):
         heading("Comox Harbour · observed water level", row=row, now=now, anchor="goose-spit")
         if row is not None:
             left, right = st.columns([1, 2])
-            with left:
-                st.metric("Goose Spit 2 · auxiliary gauge", num(row.value, 3, "m"))
+            with left, beside_photo("cgs2"):
+                st.html(
+                    '<div class="station-metrics"><small>Goose Spit 2 · auxiliary gauge</small>'
+                    f'<div class="metric-main">{num(row.value, 3, "m")}</div></div>'
+                )
             with right:
                 start = end - pd.Timedelta(hours=ds.HISTORY_HOURS)
                 st.caption("**Water level at the gauge (m)** · Past 72 hours")
@@ -1155,12 +1186,13 @@ def tide_panel(now, events, cards, station, fetched):
         tiles = []
         for label, event in cards:
             height = num(event.value, 3, "m") if event is not None else "—"
-            when = stamp(event.time).replace(" · ", "<br>") if event is not None else "Unavailable"
+            when = stamp(event.time).replace(" · ", "<br> ") if event is not None else "Unavailable"
             tiles.append(
                 f'<div class="tide-card"><div class="tide-day">{label}</div>'
                 f'<div class="tide-height">{height}</div><div class="tide-time">{when}</div></div>'
             )
-        st.html('<div class="tide-metrics">' + "".join(tiles) + "</div>")
+        with beside_photo("tides"):
+            st.html('<div class="tide-metrics">' + "".join(tiles) + "</div>")
         st.caption(f"CHS 07965 · Heights above chart datum · Retrieved {stamp(fetched)}")
         start = pd.Timestamp(now) - pd.Timedelta(hours=12)
         end = pd.Timestamp(now) + pd.Timedelta(hours=72)

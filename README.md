@@ -11,6 +11,8 @@ Follow water through the Comox Valley, from the upper watershed and Comox Lake t
 - **Rainfall and weather** — See how much precipitation the Comox Dam gauge recorded over 24 hours, 48 hours and seven days. Compare the forecasts for Courtenay and the upper watershed.
 - **Harbour and tides** — See the observed Goose Spit water level and the tide predictions for Comox. The two use different height references.
 
+Select a photo to see a larger view of the area. The photographs show local landmarks at different times and may be taken away from the gauge. Use the time beside each reading to check how recent it is.
+
 **For official alerts**, check [CVRD emergency updates](https://www.comoxvalleyrd.ca/eoc), [Environment Canada weather alerts](https://weather.gc.ca/index_e.html?alertTableFilterProv=BC&center=49.684%2C-124.990&layers=alert&zoom=3) and [BC River Forecast Centre advisories](https://bcrfc.env.gov.bc.ca/warnings/). This dashboard provides local context only. It does not issue flood warnings or provide navigation guidance.
 
 ## Reading the dashboard
