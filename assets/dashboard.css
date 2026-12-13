@@ -1,0 +1,128 @@
+.block-container {max-width:1120px;padding-top:3.8rem;padding-bottom:1rem;}
+.stApp {background:#edf3f6;}
+[data-testid="stVerticalBlockBorderWrapper"], [class*="st-key-panel_"] {background:#fff;border:1px solid #b5c7cf;border-radius:12px;}
+[data-testid="stMetricValue"] {color:#086b98;font-weight:750;font-size:clamp(1.65rem,3vw,2.65rem);}
+[data-testid="stMetricLabel"] {font-size:.84rem;}
+.panel-heading {background:#10394b;color:white;padding:5px 10px;border-radius:5px;font-weight:750;font-size:.89rem;letter-spacing:.02em;text-transform:uppercase;line-height:1.3;}
+.flow-arrow {text-align:center;color:#17789a;font-size:.85rem;font-weight:650;margin:-3px 0;}
+.flow-split {display:grid;grid-template-columns:1fr 1fr;text-align:center;color:#17789a;font-size:.82rem;}
+.trend-pill {padding:7px 10px;background:#deeff3;border-radius:8px;color:#155d78;font-weight:650;font-size:.89rem;margin:5px 0;}
+.trend-pill.ref {background:#fff0d3;color:#85530b;}
+.water-header .brand {border-bottom:3px solid #e5c15a;width:fit-content;padding-bottom:4px;}
+.water-header .byline {font-size:.72rem;letter-spacing:.06em;margin-top:3px;}
+@media(max-width:640px){.water-header{padding:16px}.flow-arrow{font-size:.78rem;}.panel-heading{font-size:.85rem;}}
+.water-header {background:#10394b;color:white;border-radius:10px;padding:15px 21px;margin-bottom:0;}
+.water-header h1 {color:white;font-size:clamp(1.5rem,3.6vw,2.35rem);margin:0;padding:.15rem 0;line-height:1.2;}
+.water-header p {margin:0;color:#e4edf3;}
+.water-header .brand {font-size:1.22rem;letter-spacing:.075em;font-weight:800;color:#fff;}
+.water-header .brand a {color:#fff;text-decoration:none;}
+.water-header .brand a:hover {text-decoration:underline;}
+.water-header {margin-bottom:4px;}
+[data-testid="stCaptionContainer"],[data-testid="stCaptionContainer"] p,[data-testid="stCaptionContainer"] span {color:#50646d !important;opacity:1 !important;line-height:1.35;}
+[class*="st-key-panel_"] [data-testid="stVerticalBlock"] {gap:.3rem;}
+[data-testid="stMainBlockContainer"] > [data-testid="stVerticalBlock"] {gap:.55rem;}
+[class*="st-key-panel_"] [data-testid="stVerticalBlockBorderWrapper"] {padding:.55rem;}
+[class*="st-key-panel_"] [data-testid="stMarkdownContainer"] p {margin-bottom:.15rem;}
+[class*="st-key-panel_"] [data-testid="stMetric"] {gap:.12rem;}
+[class*="st-key-panel_"] [data-testid="stMetricValue"] {line-height:1.12;}
+.trend-pill {margin:1px 0;padding:3px 8px;}
+.panel-heading {display:flex;align-items:center;justify-content:space-between;gap:5px 10px;flex-wrap:wrap;}
+.panel-heading .station-title {display:flex;align-items:center;gap:6px;flex:1 1 auto;}
+.panel-heading .station-time {font-size:.72rem;font-weight:500;color:#e5f1f6;letter-spacing:0;text-transform:none;white-space:nowrap;}
+.station-metrics {display:flex;flex-direction:column;gap:5px;padding:3px 0 1px;}
+.station-metrics .metric-main {font-size:clamp(1.65rem,3.25vw,2.65rem);font-weight:750;line-height:1.18;color:#086b98;margin:0 0 4px;}
+.station-metrics .trend-pill {margin:0;padding:5px 9px;line-height:1.3;min-height:1.3em;}
+.station-metrics.compact {min-height:100px;}
+.peak-history {border-left:3px solid #187ca4;background:#f2f7fa;border-radius:0 6px 6px 0;
+    margin:2px 0 5px;padding:7px 10px;color:#10394b;font-size:.89rem;line-height:1.45;}
+.peak-history .previous {color:#435d69;font-size:.82rem;}
+.rain-metrics {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:4px 0;}
+.rain-card {container-type:inline-size;background:#deeff3;border:1px solid #c5dce5;border-radius:7px;padding:8px 5px;text-align:center;min-width:0;}
+.rain-card .rain-label {font-size:.78rem;font-weight:700;color:#10394b;}
+.rain-card .rain-value {font-size:1rem;font-size:clamp(.75rem,21cqi,1.45rem);font-weight:750;line-height:1.25;color:#086b98;margin:3px 0;}
+.rain-card .rain-value.unavailable {font-size:.82rem;overflow-wrap:anywhere;}
+.rain-card .rain-asof {font-size:.7rem;line-height:1.3;color:#435d69;margin-top:4px;}
+@media(max-width:640px){.station-metrics.compact{min-height:0;}.panel-heading .station-time{font-size:.68rem;}}
+
+.bridge-icon {width:32px;height:20px;flex:none;}
+.flow-diagram {margin:-5px 0;color:#176f8a;}
+.flow-diagram svg {display:block;width:100%;height:26px;}
+.tide-card {background:#deeff3;border-radius:7px;padding:6px 5px;text-align:center;}
+.tide-card .tide-height {font-size:clamp(1.25rem,2.7vw,2.1rem);font-weight:750;color:#086b98;line-height:1.15;}
+.tide-card .tide-day {font-size:.85rem;font-weight:700;color:#10394b;}
+.tide-card .tide-time {font-size:.79rem;color:#435d69;line-height:1.35;}
+.tide-card .tide-day {display:grid;align-items:center;line-height:1.2;}
+@media(max-width:660px){.tide-card .tide-day{min-height:2.4em;font-size:.76rem;}.tide-card .tide-height{font-size:1.05rem;}.tide-card .tide-time{font-size:.72rem;}}
+.tide-metrics {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:3px 0;}
+.weather-days {width:100%;border-collapse:collapse;font-size:.88rem;line-height:1.3;color:#10394b;}
+.weather-days caption {text-align:left;font-weight:700;padding:4px 0;color:#10394b;}
+.weather-days th,.weather-days td {padding:5px 6px;border-bottom:1px solid #dce7ec;vertical-align:middle;}
+.weather-days th {text-align:left;font-weight:650;}
+.weather-days thead {background:#f2f7fa;}
+.weather-days td:nth-child(n+3),.weather-days thead th:nth-child(n+3) {text-align:right;}
+.watershed-map svg {display:block;width:min(100%,420px);height:auto;margin:0 auto;}
+.watershed-map .waterways {fill:none;stroke:#187ca4;stroke-width:2.5;stroke-linejoin:round;marker-end:url(#flow-tip);}
+.watershed-map .gauge {fill:white;stroke:#187ca4;stroke-width:2.4;}
+.watershed-map .dam {fill:#10394b;stroke:#10394b;stroke-width:2;}
+.watershed-map .lake {fill:#deeff3;stroke:#187ca4;stroke-width:1.5;}
+.watershed-map .name {fill:#10394b;font-size:12px;font-weight:700;}
+.watershed-map .reading {fill:#086b98;font-size:12px;font-weight:700;}
+.watershed-map .detail {fill:#435d69;font-size:11px;}
+.watershed-map a {text-decoration:none;cursor:pointer;}
+.watershed-map a:focus .name,.watershed-map a:hover .name {text-decoration:underline;}
+[class*="st-key-extra_"] {background:white;border-radius:10px;padding:10px;}
+[class*="st-key-extra_"]:not(:has(.panel-heading:target)) {display:none;}
+.panel-heading[id] {scroll-margin-top:4rem;}
+@media(max-width:520px){
+    .tide-metrics {gap:5px;}
+    .weather-days {font-size:.76rem;}
+    .weather-days th,.weather-days td {padding:5px 3px;}
+}
+@media(max-width:640px){.flow-diagram svg{height:22px;}.water-header .brand{font-size:1rem;}}
+.water-header {position:relative;}
+.water-header .hero-top {display:flex;align-items:flex-start;justify-content:space-between;gap:12px;}
+.water-header .update-stamp {background:rgba(9,47,64,.91);padding:8px 13px;border-radius:8px;text-align:center;flex-shrink:0;line-height:1.4;}
+.water-header .update-date {font-weight:800;font-size:1rem;letter-spacing:.035em;}
+.water-header .update-time {font-size:.75rem;letter-spacing:.025em;color:#fff;}
+.water-header .byline {font-size:.72rem;line-height:1.35;}
+@media(max-width:520px){.water-header .hero-top{flex-wrap:wrap;gap:8px;}.water-header .update-stamp{text-align:left;padding:5px 9px;}.water-header .update-date{font-size:.82rem;}.water-header .update-time{font-size:.69rem;}.water-header .byline{font-size:.67rem;}}
+[class*="st-key-panel_"] [data-testid="stMarkdownContainer"] p,
+[class*="st-key-panel_"] [data-testid="stMetricLabel"] {color:#10394b;}
+.stApp [data-testid="stMarkdownContainer"] a:not(.glance a):not(.brand a),
+.stApp [data-testid="stCaptionContainer"] a {color:#086b98;}
+.stApp [data-testid="stExpander"] summary {background:#edf4f8;color:#10394b;}
+.alert-links {display:grid;grid-template-columns:auto repeat(3,minmax(0,1fr));margin:8px 0 10px;
+    background:#fff;border:1px solid #b5c7cf;border-radius:10px;overflow:hidden;line-height:1.25;}
+.alert-links .alert-title {display:flex;align-items:center;gap:9px;padding:0 17px;background:#10394b;
+    color:#fff;font-size:.85rem;font-weight:750;letter-spacing:.035em;text-transform:uppercase;}
+.alert-links svg {flex:none;}
+.alert-links a {display:flex;align-items:center;justify-content:space-between;gap:6px;
+    padding:9px 14px;min-height:48px;font-size:.94rem;font-weight:700;text-decoration:none;}
+.alert-links a + a {border-left:1px solid #cbdbe2;}
+.alert-links small {display:block;margin-top:2px;font-size:.78rem;font-weight:500;color:#435d69;}
+.alert-links a:hover,.alert-links a:focus-visible {background:#e5f3f8;text-decoration:underline;}
+.alert-links a:focus-visible {outline:3px solid #086b98;outline-offset:-3px;}
+@media(max-width:930px){
+    .alert-links {grid-template-columns:repeat(3,minmax(0,1fr));}
+    .alert-links .alert-title {grid-column:1/-1;padding:6px 12px;font-size:.8rem;}
+    .alert-links a {padding:8px 10px;}
+}
+@media(max-width:700px){
+    .alert-links {grid-template-columns:1fr;}
+    .alert-links a {padding:7px 12px;}
+    .alert-links a + a {border-left:0;border-top:1px solid #cbdbe2;}
+}
+.glance {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;}
+.glance a {display:flex;flex-direction:column;padding:10px;background:white;border:1px solid #b5c7cf;border-radius:10px;color:#10394b;text-decoration:none;line-height:1.35;font-size:.84rem;font-weight:700;}
+.glance a:hover,.glance a:focus {border-color:#187ca4;background:#f6fcff;}
+.glance strong {color:#086b98;font-size:clamp(1.25rem,2.25vw,1.75rem);}
+.glance small {display:block;font-size:.77rem;font-weight:500;color:#405d6c;}
+.glance .when {margin-top:auto;padding-top:4px;}
+.panel-heading .station-time {white-space:normal;}
+.age {display:inline-block;border-radius:4px;padding:1px 5px;background:#fff0d3;color:#814509;font-weight:650;}
+.shares {display:flex;height:12px;overflow:hidden;border-radius:4px;background:#66b8ca;margin:8px 0;}
+.shares span {background:#17678c;}
+.share {display:flex;justify-content:space-between;gap:5px;color:#10394b;font-size:.9rem;padding:4px 0;}
+.share b::before {content:"";display:inline-block;background:#17678c;width:10px;height:10px;margin-right:5px;border-radius:2px;}
+.share:last-child b::before {background:#66b8ca;}
+@media(max-width:760px){.glance{grid-template-columns:1fr 1fr;gap:5px;}.glance a{padding:7px;}.glance small{font-size:.72rem;}}
