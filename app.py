@@ -421,6 +421,31 @@ def arrow(label, confluence=False):
         st.markdown(f'<div class="flow-arrow">↓ &nbsp;{label}</div>', unsafe_allow_html=True)
 
 
+def branch_arrow():
+    """A simple visual connection between the two vertically aligned watershed cards."""
+    st.html(
+        '<div class="branch-flow" aria-hidden="true">'
+        f'<svg viewBox="0 0 18 28" width="18" height="28">'
+        f'<path d="M9 0V19" stroke="{WATER_BLUE}" stroke-width="2" fill="none"/>'
+        f'<path d="M2 18L9 26L16 18Z" fill="{WATER_BLUE}"/></svg></div>'
+    )
+
+
+def reservoir_outflow_arrow():
+    """Route the lake outlet to the Puntledge branch, never to the Tsolum."""
+    st.html(
+        '<div class="reservoir-connector" aria-hidden="true">'
+        '<svg class="reservoir-wide" viewBox="0 0 600 30" preserveAspectRatio="none">'
+        f'<path d="M300 0V8H150V22" stroke="{WATER_BLUE}" stroke-width="2" '
+        'fill="none" vector-effect="non-scaling-stroke"/>'
+        f'<path d="M145 20L150 28L155 20Z" fill="{WATER_BLUE}"/></svg>'
+        '<svg class="reservoir-narrow" viewBox="0 0 18 28" width="18" height="28">'
+        f'<path d="M9 0V19" stroke="{WATER_BLUE}" stroke-width="2" fill="none"/>'
+        f'<path d="M2 18L9 26L16 18Z" fill="{WATER_BLUE}"/></svg>'
+        '<div class="reservoir-connector-label">Reservoir outflow</div></div>'
+    )
+
+
 def change_label(df, row, interval, unit, period=24):
     duration = "1 hour" if period == 1 else f"{period} hours"
     change = ds.change_since(df, row, period, interval)
@@ -1004,7 +1029,7 @@ def discharge_comparison(snapshot, now, end):
         )
 
 
-def additional_gauges(snapshot, now, end):
+def watershed_branches(snapshot, now, end):
     # A map link and its photo row link both reveal the same full chart.
     start = end - pd.Timedelta(hours=ds.HISTORY_HOURS)
     groups = [
@@ -1016,20 +1041,25 @@ def additional_gauges(snapshot, now, end):
     ]
     gauges = [gauge for _, _, group in groups for gauge in group]
     for col, (title, key, group) in zip(st.columns(2), groups, strict=True):
-        with col, st.container(border=True, key="panel_branch_" + key):
-            heading(title)
-            columns = st.columns(len(group)) if len(group) > 1 else [st.container()]
-            for cell, (code, label) in zip(columns, group, strict=True):
-                _, row = ds.available_measurement(snapshot, code, now)
-                value = num(row.value, 1, "m³/s") if row is not None else "Unavailable"
-                when = status(row, now) if row is not None else ""
-                with cell, beside_photo(code):
-                    st.markdown(
-                        f'<a class="gauge-summary" href="#{code}" target="_self">'
-                        f"<b>{label}</b><strong>{value}</strong><small>{when}</small>"
-                        "<span>View chart ↓</span></a>",
-                        unsafe_allow_html=True,
-                    )
+        with col:
+            with st.container(border=True, key="panel_branch_" + key):
+                heading(title)
+                columns = st.columns(len(group)) if len(group) > 1 else [st.container()]
+                for cell, (code, label) in zip(columns, group, strict=True):
+                    _, row = ds.available_measurement(snapshot, code, now)
+                    value = num(row.value, 1, "m³/s") if row is not None else "Unavailable"
+                    when = status(row, now) if row is not None else ""
+                    with cell, beside_photo(code):
+                        st.markdown(
+                            f'<a class="gauge-summary" href="#{code}" target="_self">'
+                            f"<b>{label}</b><strong>{value}</strong><small>{when}</small>"
+                            "<span>View chart ↓</span></a>",
+                            unsafe_allow_html=True,
+                        )
+            branch_arrow()
+            code = "puc2" if key == "lower" else "tso"
+            refs = () if code == "puc2" else TSOLUM_RETURN_FLOWS
+            readings(snapshot, code, now, refs, compact=True, shared_end=end)
     for code, label in gauges:
         with st.container(key="extra_" + code):
             frame, row = ds.available_measurement(snapshot, code, now)
@@ -1270,6 +1300,7 @@ def dashboard():
     rain_panel(snapshot, now)
     shared_end = max([pd.Timestamp(now).ceil("5min"), *observation_times])
     cruickshank_panel(snapshot, now, shared_end)
+    branch_arrow()
     readings(
         snapshot,
         "cox",
@@ -1277,13 +1308,8 @@ def dashboard():
         [(FREE_SPILL_M, f"Free spill · {FREE_SPILL_M:.3f} m")],
         shared_end=shared_end,
     )
-    discharge_comparison(snapshot, now, shared_end)
-    additional_gauges(snapshot, now, shared_end)
-    left, right = st.columns(2)
-    with left:
-        readings(snapshot, "puc2", now, compact=True, shared_end=shared_end)
-    with right:
-        readings(snapshot, "tso", now, TSOLUM_RETURN_FLOWS, compact=True, shared_end=shared_end)
+    reservoir_outflow_arrow()
+    watershed_branches(snapshot, now, shared_end)
     arrow("Confluence", confluence=True)
     highs = events[events.high] if events is not None else None
     readings(
@@ -1297,6 +1323,7 @@ def dashboard():
     arrow("Downstream to the estuary")
     harbour_observations(snapshot, now, shared_end)
     tide_panel(now, events, cards, station, fetched)
+    discharge_comparison(snapshot, now, shared_end)
     station_history(snapshot, now, shared_end)
     with st.container(border=True, key="panel_weather"):
         heading("Courtenay and upper watershed · weather outlook")

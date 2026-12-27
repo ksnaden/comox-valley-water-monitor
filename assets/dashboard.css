@@ -183,7 +183,7 @@
 
 
 /* The two tributary cards align with their downstream river panels. */
-[class*="st-key-panel_branch_"] {min-height:142px;}
+[class*="st-key-panel_branch_"] {min-height:154px;}
 [class*="st-key-panel_branch_"] [class*="st-key-photo_row_"] {gap:7px;}
 [class*="st-key-panel_branch_"] [class*="st-key-sitephoto_"] button {
     width:64px;height:64px;flex-shrink:0;
@@ -198,4 +198,20 @@
 @media(max-width:640px) {
     [class*="st-key-panel_branch_"] {min-height:0;}
     [class*="st-key-panel_branch_"] [class*="st-key-sitephoto_"] button {width:64px;height:64px;}
+}
+
+/* Connect each watershed summary to the matching river chart below. */
+.branch-flow {display:flex;justify-content:center;align-items:center;height:28px;}
+.branch-flow svg {display:block;flex:none;}
+/* Hidden detail charts must not reserve empty space between the cards. */
+[data-testid="stLayoutWrapper"]:has(> [class*="st-key-extra_"]:not(:has(.panel-heading:target))) {display:none;}
+
+.reservoir-connector {color:#17789a;text-align:center;font-size:.85rem;font-weight:650;}
+.reservoir-wide {display:block;width:100%;height:28px;}
+.reservoir-narrow {display:none;}
+.reservoir-connector-label {width:50%;line-height:1.2;}
+@media(max-width:640px) {
+    .reservoir-wide {display:none;}
+    .reservoir-narrow {display:block;margin:auto;}
+    .reservoir-connector-label {width:100%;}
 }
