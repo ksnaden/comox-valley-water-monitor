@@ -423,17 +423,18 @@ def arrow(label, confluence=False):
 
 def branch_arrow():
     """A simple visual connection between the two vertically aligned watershed cards."""
-    st.html(
+    st.markdown(
         '<div class="branch-flow" aria-hidden="true">'
         f'<svg viewBox="0 0 18 28" width="18" height="28">'
         f'<path d="M9 0V19" stroke="{WATER_BLUE}" stroke-width="2" fill="none"/>'
-        f'<path d="M2 18L9 26L16 18Z" fill="{WATER_BLUE}"/></svg></div>'
+        f'<path d="M2 18L9 26L16 18Z" fill="{WATER_BLUE}"/></svg></div>',
+        unsafe_allow_html=True,
     )
 
 
 def reservoir_outflow_arrow():
     """Route the lake outlet to the Puntledge branch, never to the Tsolum."""
-    st.html(
+    st.markdown(
         '<div class="reservoir-connector" aria-hidden="true">'
         '<svg class="reservoir-wide" viewBox="0 0 600 30" preserveAspectRatio="none">'
         f'<path d="M300 0V8H150V22" stroke="{WATER_BLUE}" stroke-width="2" '
@@ -442,7 +443,8 @@ def reservoir_outflow_arrow():
         '<svg class="reservoir-narrow" viewBox="0 0 18 28" width="18" height="28">'
         f'<path d="M9 0V19" stroke="{WATER_BLUE}" stroke-width="2" fill="none"/>'
         f'<path d="M2 18L9 26L16 18Z" fill="{WATER_BLUE}"/></svg>'
-        '<div class="reservoir-connector-label">Reservoir outflow</div></div>'
+        '<div class="reservoir-connector-label">Reservoir outflow</div></div>',
+        unsafe_allow_html=True,
     )
 
 
