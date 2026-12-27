@@ -137,7 +137,7 @@ def peak_context(code, window):
     st.html(
         '<div class="peak-history">'
         f"<div><strong>72-hour peak · {flow(stats['recent'])}</strong> · {recent_day:%b} {recent_day.day}</div>"
-        f"<div><strong>{stats['higher']} of {stats['years']}</strong> annual peaks were higher{ties}</div>"
+        f"<div><strong>{stats['higher']} of {stats['years']}</strong> past annual peaks were higher{ties}</div>"
         f'<div class="previous">Historical high · {flow(highest)}{estimate} · {day:%b} {day.day}, {day.year}</div>'
         "</div>"
     )
@@ -439,9 +439,8 @@ def change_label(df, row, interval, unit, period=24):
 
 
 def level_difference(value, reference, label):
-    """Express a difference between metre readings in centimetres for the summary cards."""
-    diff = (reference - value) * 100
-    return f"{abs(diff):.1f} cm {'below' if diff >= 0 else 'above'} {label}"
+    """Use metres for larger distances, centimetres for small ones."""
+    return ds.level_difference(value, reference, label)
 
 
 def readings(snapshot, code, now, refs=(), compact=False, shared_end=None, tide_highs=None):
@@ -525,7 +524,7 @@ def readings(snapshot, code, now, refs=(), compact=False, shared_end=None, tide_
                 and tide_highs.time.between(chart_start, chart_end).any()
             ):
                 st.caption(
-                    "Vertical dashes mark predicted Comox high tides. Purple values are metres above chart datum. The river gauge uses a different zero."
+                    "Purple dashes: predicted Comox high tides (different gauge reference)."
                 )
 
         if compact:
@@ -538,13 +537,11 @@ def readings(snapshot, code, now, refs=(), compact=False, shared_end=None, tide_
             with right:
                 graph()
         if code == "cox":
-            st.caption("Free spill is uncontrolled overflow, not a flood threshold.")
+            st.caption("Free spill is not a flood threshold.")
         elif code == "crt":
             st.caption(
-                "10-year level = 10% annual chance of reaching or exceeding it. Flooding can occur at lower levels."
+                "10-year level: 10% annual chance of being reached or exceeded. Flooding can occur below it."
             )
-        elif code == "tso":
-            st.caption("Return flows are reference levels, not flood warnings.")
 
 
 def rain_panel(snapshot, now):
@@ -599,7 +596,7 @@ def rain_panel(snapshot, now):
                         ) + "Estimated after gauge interruption"
                     elif result.flagged:
                         status += " · provisional"
-                    label = ("~" if result.flagged else "") + f"{value:.0f}"
+                    label = ds.daily_rain_label(value, result.flagged)
                     days.append((plot_day, value, status, label))
             st.caption("Daily precipitation (mm)")
             fig = go.Figure()
@@ -615,7 +612,7 @@ def rain_panel(snapshot, now):
                     textposition="outside",
                     cliponaxis=False,
                     customdata=daily_df.coverage,
-                    hovertemplate="%{x|%b %d}: %{text} mm (%{customdata})<extra></extra>",
+                    hovertemplate="%{x|%b %d}: %{y:.1f} mm (%{customdata})<extra></extra>",
                 )
                 if partial_days.any():
                     chart_notes.append("Lighter bars show part of a day.")
@@ -655,9 +652,9 @@ def rain_panel(snapshot, now):
             dates = ", ".join(dict.fromkeys(f"{t:%b} {t.day}" for t in sorted(interruptions)))
             notes.append(f"Gauge interruption on {dates}; affected totals are estimates.")
         if has_flagged_total or any(result.flagged and result.value is not None for _, _, _, result in daily):
-            notes.append("~ Provisional totals: brief gaps or small gauge fluctuations.")
+            notes.append("~ Approximate rainfall totals.")
         if has_older_total:
-            notes.append("An “As of” time means a newer total couldn’t be verified.")
+            notes.append("Older totals are labelled with their reading time.")
         if notes:
             note_area.caption(" ".join(notes))
 
@@ -805,8 +802,8 @@ def weather_comparison(now):
         "<th>Freezing level · 48h</th></tr></thead><tbody>" + "".join(rows) + "</tbody></table>"
     )
     st.caption(
-        "Lake Beautiful represents one point in the upper Cruickshank watershed. "
-        "Freezing levels are above sea level. Open-Meteo includes snow as water."
+        "Upper watershed: Lake Beautiful. "
+        "Freezing levels above sea level; precipitation includes snow as water."
     )
 
 
@@ -909,16 +906,7 @@ def watershed_overview(snapshot, now, row):
                     )
             else:
                 st.caption("No matching Puntledge and Tsolum readings in the past 72 hours.")
-            st.caption(
-                "Browns River is already included in the lower Puntledge reading. Travel time and runoff below the gauges can affect flow at the confluence."
-            )
-            st.markdown("**Explore the watershed**")
-            st.caption(
-                "Select a gauge to see its chart. Blue lines follow the water downstream. Arrows beside readings show the 24-hour change."
-            )
-            st.caption(
-                "[Watershed and gauge locations · CVRD flood mapping](https://www.comoxvalleyrd.ca/sites/default/files/2023-01/Appendix%20D%20TM3B%20Courtenay%20River%20Fluvial%20Modelling%2020210423_compressed.pdf#page=6)"
-            )
+            st.caption("Browns River is included in Lower Puntledge. Select a gauge for its chart; arrows show 24-hour change.")
 
 
 def cruickshank_panel(snapshot, now, end):
@@ -944,7 +932,7 @@ def cruickshank_panel(snapshot, now, end):
                     x_window=(start, end),
                     latest_dot=True,
                 )
-        st.caption("Cruickshank is one of several rivers and creeks that feed Comox Lake.")
+        st.caption("One of several Comox Lake inflows.")
 
 
 def discharge_comparison(snapshot, now, end):
@@ -1011,7 +999,7 @@ def discharge_comparison(snapshot, now, end):
         if missing:
             st.caption("Unavailable in this window: " + ", ".join(missing) + ".")
         st.caption(
-            "Below diversion measures flow in the river channel after water is diverted to the powerhouse. "
+            "Below diversion: river flow after diversion to the powerhouse. "
             "[BC Hydro publishes projected dam discharge](https://www.bchydro.com/energy-in-bc/operations/transmission-reservoir-data/reservoir-discharges/comox-dam.html)."
         )
 
@@ -1154,7 +1142,7 @@ def harbour_observations(snapshot, now, end):
                     latest_dot=True,
                 )
         st.caption(
-            "BC Hydro / Water Survey of Canada · 08HBX87. Heights are measured from the gauge’s zero. Its relationship to the tide chart’s zero is unverified."
+            "Goose Spit gauge heights are not directly comparable to tide predictions."
         )
 
 
@@ -1169,12 +1157,12 @@ def tide_panel(now, events, cards, station, fetched):
             height = num(event.value, 3, "m") if event is not None else "—"
             when = stamp(event.time).replace(" · ", "<br> ") if event is not None else "Unavailable"
             tiles.append(
-                f'<div class="tide-card"><div class="tide-day">{label}</div>'
+                f'<div class="tide-card{" above-reference" if event is not None and event.value > ds.MHHW_M else ""}"><div class="tide-day">{label}</div>'
                 f'<div class="tide-height">{height}</div><div class="tide-time">{when}</div></div>'
             )
         with beside_photo("tides"):
             st.html('<div class="tide-metrics">' + "".join(tiles) + "</div>")
-        st.caption(f"CHS 07965 · Heights above chart datum · Retrieved {stamp(fetched)}")
+        st.caption("Heights above chart datum · Amber: above mean higher high water (4.77 m).")
         start = pd.Timestamp(now) - pd.Timedelta(hours=12)
         end = pd.Timestamp(now) + pd.Timedelta(hours=72)
         points = events[events.time.between(start, end)]
@@ -1183,14 +1171,14 @@ def tide_panel(now, events, cards, station, fetched):
             curve = curve[curve.time.between(start, end)]
         except (ValueError, TypeError, KeyError, OSError):
             curve = None
-        options = {"refs": [(4.77, "MHHW · 4.77 m")], "x_window": (start, end), "now_line": now}
+        options = {"refs": [(ds.MHHW_M, f"MHHW · {ds.MHHW_M:.2f} m")], "x_window": (start, end), "now_line": now}
         if curve is not None and not curve.empty:
             chart(curve, "m", "tide", tide_points=points, interval=15, **options)
         elif not points.empty:
             st.caption("Only high and low tide predictions are available.")
             chart(points, "m", "tide", markers=True, **options)
         st.caption(
-            "Mean Higher High Water (MHHW) is a tidal reference. Weather and storm surge can change actual levels. Not for navigation."
+            "Actual tides may differ due to weather and storm surge. Not for navigation."
         )
 
 
@@ -1203,32 +1191,28 @@ def infographic_bytes(now, snapshot, events, city, upper):
 
 
 def infographic_download(now, snapshot, events):
-    with st.container(border=True, key="panel_infographic"):
-        heading("Download infographic")
-        station_codes = ("cmx", "cru", "cox", "puc2", "tso", "crt")
-        selected = {code: snapshot.get(code, {}) for code in station_codes}
-        forecasts = []
-        for location in ("Courtenay", "Lake Beautiful"):
-            try:
-                forecasts.append(weather(location))
-            except (ValueError, TypeError, KeyError, OSError):
-                forecasts.append(None)
+    station_codes = ("cmx", "cru", "cox", "puc2", "tso", "crt")
+    selected = {code: snapshot.get(code, {}) for code in station_codes}
+    forecasts = []
+    for location in ("Courtenay", "Lake Beautiful"):
         try:
-            png = infographic_bytes(now, selected, events, *forecasts)
-            st.download_button(
-                "Download latest infographic (PNG)",
-                data=png,
-                file_name=f"Comox_Valley_Water_Conditions_{now:%Y-%m-%d_%H%M}_PT.png",
-                mime="image/png",
-                key="download_infographic",
-                on_click="ignore",
-                type="primary",
-            )
-            st.caption("Shareable image · Includes the same latest available readings as this dashboard.")
-        except Exception:
-            logging.getLogger(__name__).exception("Infographic generation failed")
-            st.warning("Infographic temporarily unavailable. The rest of the dashboard is unaffected.")
-
+            forecasts.append(weather(location))
+        except (ValueError, TypeError, KeyError, OSError):
+            forecasts.append(None)
+    try:
+        png = infographic_bytes(now, selected, events, *forecasts)
+        st.download_button(
+            "Download infographic (PNG)",
+            data=png,
+            file_name=f"Comox_Valley_Water_Conditions_{now:%Y-%m-%d_%H%M}_PT.png",
+            mime="image/png",
+            key="download_infographic",
+            on_click="ignore",
+            type="tertiary",
+        )
+    except Exception:
+        logging.getLogger(__name__).exception("Infographic generation failed")
+        st.warning("Infographic temporarily unavailable.")
 
 @st.fragment(run_every="15m")
 def dashboard():
@@ -1317,22 +1301,20 @@ def dashboard():
         weather_comparison(now)
         weather_panel(now)
     with st.container(border=True, key="panel_sources"):
-        heading("Official sources")
-        st.markdown(
-            "**Data sources** · [BC Hydro hydrometric data](https://www.bchydro.com/info/res_hydromet/) · [Water Survey of Canada · Dove Creek](https://wateroffice.ec.gc.ca/report/real_time_e.html?stn=08HB075) · [CHS Comox 07965](https://tides.gc.ca/en/stations/07965) · [Open-Meteo forecasts](https://open-meteo.com/)"
-        )
+        heading("Sources")
         st.caption(
-            "Peak comparisons use the highest reading shown over 72 hours and one annual maximum "
-            "per earlier year on file at the same gauge. [Environment Canada’s HYDAT archive]"
-            "(https://api.weather.gc.ca/collections/hydrometric-annual-peaks?lang=en) includes some estimates. "
-            "These counts do not predict flood probability."
+            "[BC Hydro](https://www.bchydro.com/info/res_hydromet/) · "
+            "[Water Survey of Canada](https://wateroffice.ec.gc.ca/) · "
+            "[CHS tides](https://tides.gc.ca/en/stations/07965) · "
+            "[Open-Meteo](https://open-meteo.com/) · "
+            "[HYDAT historical peaks](https://api.weather.gc.ca/collections/hydrometric-annual-peaks?lang=en) · "
+            "[CVRD watershed mapping](https://www.comoxvalleyrd.ca/sites/default/files/2023-01/Appendix%20D%20TM3B%20Courtenay%20River%20Fluvial%20Modelling%2020210423_compressed.pdf#page=6) · "
+            "[About the data](https://github.com/ksnaden/comox-valley-water-monitor/blob/main/docs/methodology.md)"
         )
-        st.caption(f"Last checked {stamp(now)}. Auto-refreshes every 15 minutes while open.")
-        st.caption(
-            "River and reservoir charts show 72 hours. Breaks in the lines mean readings are missing. The banner shows the newest station observation. Saved readings come from the last successful update. Independent monitoring, not an official warning or forecast. All times Pacific (UTC−7). Provisional observations may be revised; return levels are not safety thresholds. Check official notices for decisions. Not affiliated with the data providers."
-        )
+        st.caption("Independent monitoring, not an official warning. Readings may be revised; reference levels are not safety thresholds.")
+        st.caption(f"Last checked {stamp(now)} · Refreshes every 15 min · All times Pacific.")
         st.markdown("[Cumberland Matters](https://www.cumberlandmatters.com/)")
-    infographic_download(now, snapshot, events)
+        infographic_download(now, snapshot, events)
 
 
 dashboard()

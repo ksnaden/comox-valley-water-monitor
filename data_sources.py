@@ -19,6 +19,7 @@ import requests
 PT = timezone(timedelta(hours=-7), name="PCT")
 HISTORY_HOURS = 72
 FREE_SPILL_M = 135.330
+MHHW_M = 4.77  # Comox tidal reference, not a flood threshold
 BRIDGE_TEN_YEAR_M = 4.185
 TSOLUM_RETURN_FLOWS = ((185.2, '2-year'), (235.5, '5-year'), (262.0, '10-year'))
 HYDRO = "https://www.bchydro.com/info/res_hydromet/data/"
@@ -695,3 +696,18 @@ def tide_cards(events, now):
         top = highs.iloc[1] if len(highs) > 1 else None
     return [("Next high", high), ("Next low", low), (third, top)]
 
+
+
+def level_difference(value, reference, label):
+    """Readable distance from a reference, without rounding a small difference to zero metres."""
+    diff = reference - value
+    distance = abs(diff)
+    pretty = f"{distance:.2f} m" if distance >= 1 else f"{distance * 100:.1f} cm"
+    return f"{pretty} {'below' if diff >= 0 else 'above'} {label}"
+
+
+def daily_rain_label(value, flagged=False):
+    """Do not clutter a bar chart with labels on dry days; retain labels for small positive totals."""
+    if value is None or pd.isna(value) or value == 0:
+        return ""
+    return ("~" if flagged else "") + ("<1" if 0 < value < 1 else f"{value:.0f}")

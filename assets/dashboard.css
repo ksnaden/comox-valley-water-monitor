@@ -166,3 +166,17 @@
     .tide-card .tide-time {font-size:.72rem;}
     .tide-card .tide-time br {display:none;}
 }
+
+
+/* A compact, keyboard-accessible text-style download control in the footer. */
+.st-key-panel_sources .stDownloadButton button {
+    background:transparent;border:0;padding:0;min-height:1.5rem;height:auto;
+    color:#086b98;text-decoration:underline;justify-content:flex-start;
+}
+.st-key-panel_sources .stDownloadButton button [data-testid="stMarkdownContainer"] p {
+    color:#086b98;font-size:.85rem;text-decoration:underline;margin:0;
+}
+.st-key-panel_sources .stDownloadButton button:hover {background:transparent;color:#10394b;}
+.st-key-panel_sources .stDownloadButton button:focus-visible {outline:2px solid #086b98;outline-offset:3px;}
+.tide-card.above-reference {background:#fff0d3;border:1px solid #c68b48;}
+.tide-card.above-reference .tide-height {color:#85530b;}

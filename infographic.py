@@ -1,4 +1,4 @@
-"""Cumberland Matters V4.2 PNG infographic, rendered from the dashboard snapshot."""
+"""Cumberland Matters V4.3 PNG infographic, rendered from the dashboard snapshot."""
 import argparse, math
 from io import BytesIO
 from threading import RLock
@@ -134,7 +134,11 @@ def render(snapshot,photo,out):
     text(31,76,'INDEPENDENT LOCAL WRITING BY KEVIN SNADEN',21,WHITE)
     text(30,118,'Comox Valley Water Conditions',55,WHITE,True)
     text(32,182,'72-hour river and reservoir trends  •  Rainfall  •  Tides  •  Weather',24,WHITE)
-    box(1204,17,371,87,NAVY);text(1390,28,(latest or now).strftime('%b %d, %Y').upper(),27,WHITE,True,'mt');text(1390,64,'LATEST READING '+clock(latest)+' PT' if latest is not None else 'READINGS UNAVAILABLE',18,WHITE,False,'mt')
+    box(1204,17,371,110,NAVY)
+    text(1390,26,now.strftime('%b %d, %Y').upper(),27,WHITE,True,'mt')
+    text(1390,60,'GENERATED '+clock(now)+' PT',18,WHITE,False,'mt')
+    latest_label = ('LATEST READING '+(stamp(latest) if latest.date()!=now.date() else clock(latest))+' PT') if latest is not None else 'READINGS UNAVAILABLE'
+    text(1390,86,latest_label,16 if latest is not None and latest.date()!=now.date() else 17,WHITE,False,'mt')
     # Rainfall: strict same checks as live application. No substituted estimates.
     rf,rr=frames['cmx'];panel(20,232,1560,198,'PRECIPITATION AT COMOX DAM',rr.time if rr is not None else None,bool(rf is not None and rf.attrs.get("cached")))
     daily=[];cards=[]
@@ -149,7 +153,7 @@ def render(snapshot,photo,out):
         text(x+77,321,('~' if v is not None and result.flagged else '')+rainfmt(v),27 if v is not None else 37,BLUE if v is not None else MUTED,True,'mt')
         if v is None:text(x+77,358,'Unavailable',17,MUTED,False,'mt')
         elif asof<rr.time:text(x+77,358,stamp(asof),14,MUTED,False,'mt')
-    text(39,389,'~ Provisional: gauge fluctuations or gaps.' if any(c[0].flagged and c[0].value is not None for c in cards) or any(v is not None and flag for _,v,_,flag in daily) else ('Totals use checked observations.' if cards else 'Gauge readings unavailable.'),17,MUTED)
+    text(39,389,'~ Approximate rainfall totals.' if any(c[0].flagged and c[0].value is not None for c in cards) or any(v is not None and flag for _,v,_,flag in daily) else ('' if cards else 'Gauge readings unavailable.'),17,MUTED)
     text(573,283,'Daily precipitation (mm)',21,INK,True)
     if daily:
         fig,ax=plt.subplots(figsize=(9.9,1.04),dpi=100);fig.patch.set_facecolor(WHITE);fig.subplots_adjust(left=.06,right=.98,bottom=.24,top=.80)
@@ -157,10 +161,11 @@ def render(snapshot,photo,out):
             if v is None:ax.text(i,1,'×',ha='center',va='bottom',color=MUTED,fontsize=17)
             else:
                 ax.bar(i,v,width=.58,color='#42a4bb' if partial else BLUE)
-                ax.text(i,v+1.3,('~' if intr else '')+f'{v:.0f}',ha='center',va='bottom',color=INK,fontsize=13,fontweight='bold')
+                label=ds.daily_rain_label(v,intr)
+                if label:ax.text(i,v+1.3,label,ha='center',va='bottom',color=INK,fontsize=13,fontweight='bold')
         ax.set_xticks(range(len(daily)),[t.strftime('%b %d')+('*' if p else '') for t,v,p,intr in daily]);ax.set_ylim(0,max([25]+[v*1.25 for t,v,p,intr in daily if v is not None]));ax.grid(axis='y',color=GRID,lw=.7);ax.set_axisbelow(True);ax.tick_params(labelsize=12,colors=MUTED,length=0);ax.spines[['top','right','left']].set_visible(False);ax.spines['bottom'].set_color(GRID)
         fig.canvas.draw();im.paste(Image.frombuffer('RGBA',fig.canvas.get_width_height(),fig.canvas.buffer_rgba(),'raw','RGBA',0,1).convert('RGB'),(567,307));plt.close(fig)
-    text(573,411,'*Partial day   × Unavailable   ~ Provisional',17,MUTED)
+    text(573,411,'*Partial day   × Unavailable   ~ Approximate',17,MUTED)
     # Upper watershed
     cf,cr=frames['cru'];panel(20,442,1560,205,'CRUICKSHANK RIVER  •  UPPER WATERSHED',cr.time if cr is not None else None,bool(cf is not None and cf.attrs.get("cached")))
     metric('cru',40,505,56);text(42,573,change('cru','flow'),23,BLUE,True)
@@ -171,7 +176,7 @@ def render(snapshot,photo,out):
     lf,lr=frames['cox'];panel(20,662,1560,257,'COMOX LAKE RESERVOIR',lr.time if lr is not None else None,bool(lf is not None and lf.attrs.get("cached")))
     metric('cox',40,722,60,'m',3)
     if lr is not None:
-        gap=ds.FREE_SPILL_M-lr.value;pill(42,797,487,f'{abs(gap)*100:.1f} cm {"below" if gap>=0 else "above"} free spill',gap<=0)
+        gap=ds.FREE_SPILL_M-lr.value;pill(42,797,487,ds.level_difference(lr.value,ds.FREE_SPILL_M,'free spill'),gap<=0)
     pill(42,842,487,change('cox','m'))
     text(42,891,f'Free spill: {ds.FREE_SPILL_M:.3f} m · Not a flood threshold.',17,MUTED)
     lim,ticks,refs=chart_extent(lf,start,end,[(ds.FREE_SPILL_M,f'Free spill · {ds.FREE_SPILL_M:.3f} m',AMBER)],True)
@@ -204,7 +209,7 @@ def render(snapshot,photo,out):
     bf,br=frames['crt'];panel(20,1474,1560,312,'COURTENAY RIVER  •  5TH STREET BRIDGE',br.time if br is not None else None,bool(bf is not None and bf.attrs.get("cached")))
     metric('crt',40,1534,60,'m',3)
     if br is not None:
-        gap=ds.BRIDGE_TEN_YEAR_M-br.value;pill(42,1615,487,f'{abs(gap)*100:.1f} cm {"below" if gap>=0 else "above"} 10-year level',gap<=0)
+        gap=ds.BRIDGE_TEN_YEAR_M-br.value;pill(42,1615,487,ds.level_difference(br.value,ds.BRIDGE_TEN_YEAR_M,'10-year level'),gap<=0)
     pill(42,1662,487,change('crt','m'))
     text(42,1708,'10-year level: 10% annual chance of',18,MUTED)
     text(42,1730,'being reached or exceeded.',18,MUTED)
@@ -221,14 +226,16 @@ def render(snapshot,photo,out):
         for day in sorted(set(highs.time.dt.date)-{first.time.date()})[:2]:
             subset=highs[highs.time.dt.date==day];picks.append(subset.loc[subset.value.idxmax()])
     for i in range(3):
-        x=40+i*295;box(x,1853,279,99,PALE,BLUE if i==0 else None,rad=10)
+        x=40+i*295
         t=picks[i] if len(picks)>i else None
+        above=t is not None and t.value>ds.MHHW_M
+        box(x,1853,279,99,'#ffefd5' if above else PALE,AMBER if above else BLUE if i==0 else None,rad=10)
         if t is not None:
             text(x+139,1858,t.time.strftime('%a %b %d'),21,INK,True,'mt')
-            text(x+139,1883,clock(t.time),23,INK,False,'mt');text(x+139,1912,f'{t.value:.3f} m',30,BLUE,True,'mt')
+            text(x+139,1883,clock(t.time),23,INK,False,'mt');text(x+139,1912,f'{t.value:.3f} m',30,AMBER if above else BLUE,True,'mt')
         else:text(x+139,1901,'Unavailable',21,MUTED,True,'mt')
-    text(947,1856,'Mean higher high water: 4.77 m',23,INK,True)
-    text(947,1887,'Next high, then daily highest tides.',20,MUTED);text(947,1917,'Heights above chart datum.',20,MUTED)
+    text(947,1856,f'Mean higher high water: {ds.MHHW_M:.2f} m',23,INK,True)
+    text(947,1887,'Amber: above this reference.',20,MUTED);text(947,1917,'Heights above chart datum.',20,MUTED)
     text(40,1959,'High tides can slow drainage; actual tide levels may differ due to weather and storm surge.',19,MUTED)
     # Forecast three days, exact same preceding-hour aggregation as website.
     panel(20,1994,1560,337,'COURTENAY & UPPER WATERSHED  •  THREE-DAY WEATHER OUTLOOK')
@@ -258,7 +265,7 @@ def render(snapshot,photo,out):
     text(30,2410,'Weather alerts: weather.gc.ca   •   Flood advisories: bcrfc.env.gov.bc.ca',22,INK,True)
     text(30,2438,'Sources: BC Hydro / Water Survey of Canada; CHS Comox 07965; BC River Forecast Centre; Open-Meteo.',18,MUTED)
     text(30,2461,'Independent monitoring, not an official warning. Readings provisional; all times Pacific. cumberlandmatters.com',18,MUTED)
-    text(30,2484,'Local vertical scales; shading extends to each chart’s bottom. Saved readings are from the last successful update.',18,MUTED)
+    text(30,2484,'Saved readings are from the last successful update. Charts use local vertical scales.',18,MUTED)
     im.save(out,format='PNG',optimize=True)
 
 def render_png(snapshot, photo=PHOTO):

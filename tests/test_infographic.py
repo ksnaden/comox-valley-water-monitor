@@ -42,3 +42,11 @@ class InfographicTests(unittest.TestCase):
             self.assertEqual(im.size,(1600,2510))
             self.assertEqual(im.format,"PNG")
             im.verify()
+
+    def test_compact_display_values(self):
+        self.assertEqual(ds.level_difference(133.542,135.330,"free spill"),"1.79 m below free spill")
+        self.assertEqual(ds.level_difference(135.25,135.330,"free spill"),"8.0 cm below free spill")
+        self.assertEqual(ds.level_difference(135.35,135.330,"free spill"),"2.0 cm above free spill")
+        self.assertEqual(ds.daily_rain_label(0,True),"")
+        self.assertEqual(ds.daily_rain_label(.2,True),"~<1")
+        self.assertEqual(ds.daily_rain_label(50,True),"~50")
