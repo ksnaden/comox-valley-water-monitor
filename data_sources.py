@@ -18,6 +18,9 @@ import requests
 # BC adopted permanent UTC-07:00 Pacific Time in March 2026.
 PT = timezone(timedelta(hours=-7), name="PCT")
 HISTORY_HOURS = 72
+FREE_SPILL_M = 135.330
+BRIDGE_TEN_YEAR_M = 4.185
+TSOLUM_RETURN_FLOWS = ((185.2, '2-year'), (235.5, '5-year'), (262.0, '10-year'))
 HYDRO = "https://www.bchydro.com/info/res_hydromet/data/"
 CHS = "https://api-iwls.dfo-mpo.gc.ca/api/v1"
 METEO = "https://api.open-meteo.com/v1/forecast"
@@ -346,6 +349,43 @@ RAIN_STEP = pd.Timedelta(minutes=15)
 RAIN_JUMP_MM = 50
 
 
+def recovered_rain_fluctuations(counter):
+    """Identify a bounded 2-mm excursion that returns to its prior baseline.
+
+    Require an observed baseline at least twice in the preceding 45 minutes,
+    uninterrupted 15-minute samples, no depression greater than 2 mm, and
+    exact recovery within two hours. Do not normalize permanent drops, larger
+    resets, missing data, or jumps over the baseline. Keep original readings.
+    """
+    adjusted = {}
+    v = counter.sort_index()
+    times = v.index
+    values = v.to_numpy()
+    for i in range(1, len(v) - 1):
+        base = values[i - 1]
+        if not (base >= 2 and 0 < base - values[i] <= 2):
+            continue
+        if not any(
+            values[k] == base and times[i - 1] - times[k] <= 3 * RAIN_STEP
+            and all(times[m] - times[m - 1] == RAIN_STEP for m in range(k + 1, i))
+            for k in range(max(0, i - 4), i - 1)
+        ):
+            continue
+        lowest = values[i]
+        # At most eight 15-minute samples from the start of the dip to recovery.
+        for j in range(i + 1, min(i + 9, len(v))):
+            if times[j] - times[j - 1] != RAIN_STEP or times[i] - times[i - 1] != RAIN_STEP:
+                break
+            if values[j] < base - 2 or values[j] > base:
+                break
+            lowest = min(lowest, values[j])
+            if values[j] == base:
+                if base - lowest == 2:
+                    adjusted.update({times[k]: base for k in range(i, j)})
+                break
+    return adjusted
+
+
 @dataclass(frozen=True)
 class RainTotal:
     value: float | None = None
@@ -374,13 +414,15 @@ class RainGauge:
         for offset in (1, 0, -1, -2, -3):
             low &= regular.shift(offset, fill_value=False)
         self.interruptions = v.index[low]
+        self.recovered = recovered_rain_fluctuations(v)
 
     def between(self, start, end):
         """Require observed endpoints and validate each continuous part of the counter separately."""
         v = self.counter
         if start >= end or start not in v.index or end not in v.index:
             return RainTotal()
-        if start in self.interruptions or end in self.interruptions:
+        if (start in self.interruptions or end in self.interruptions
+            or start in self.recovered or end in self.recovered):
             return RainTotal(None, True)
         dips = tuple(t for t in self.interruptions if start < t < end)
         # Neither movement through the dip represents measured rain. Use only
@@ -393,7 +435,14 @@ class RainGauge:
         for left, right in zip(starts, ends):
             if left == right:
                 continue
-            values = v.loc[left:right]
+            values = v.loc[left:right].copy()
+            # Use the original endpoints. Normalizing only the confirmed,
+            # interior dip avoids rejecting a recovered fluctuation or counting
+            # its rebound as rainfall. Boundaries inside the dip are invalid.
+            corrections = {t: base for t, base in self.recovered.items() if left < t < right}
+            if corrections:
+                values.loc[list(corrections)] = list(corrections.values())
+                flagged = True
             intervals = values.index.to_series().diff().dropna()
             changes = values.diff().dropna()
             net = float(values.iloc[-1] - values.iloc[0])
@@ -426,6 +475,29 @@ class RainGauge:
         return RainTotal(None, True), None
 
 
+def rain_report(frame, row):
+    """Shared checked rolling totals and daily coverage for the website and PNG."""
+    gauge = RainGauge(frame)
+    observed = frame.dropna(subset=["value"]).sort_values("time")
+    window_start = row.time - pd.Timedelta(days=7)
+    first = max(observed.time.iloc[0], window_start)
+    last = (row.time - pd.Timedelta(nanoseconds=1)).floor("D")
+    days = []
+    for day in pd.date_range(window_start.floor("D"), last, freq="D"):
+        day_end = day + pd.Timedelta(days=1)
+        start, end = max(day, first), min(day_end, row.time)
+        result = gauge.between(start, end)
+        if result.value is None and day == row.time.floor("D"):
+            recent = observed[(observed.time >= max(start, end - pd.Timedelta(hours=6))) & (observed.time < end)]
+            for earlier in recent.time.sort_values(ascending=False):
+                result = gauge.between(start, earlier)
+                if result.value is not None:
+                    end = earlier
+                    break
+        days.append((day, start, end, result))
+    return [gauge.recent(hours) for hours in (24, 48, 168)], days
+
+
 def rain_between(df, start, end):
     result = RainGauge(df).between(start, end)
     return result.value, result.flagged
@@ -446,14 +518,20 @@ def rain_recent_valid(df, hours, max_age_hours=6):
 
 
 def rain_series(df):
-    """Show only adjacent, plausible increases, ignoring one-count rebounds."""
+    """Show adjacent, plausible increases, ignoring confirmed gauge rebounds."""
     result = df.copy()
-    changes = df.value.diff()
+    counter = df.dropna(subset=["value"]).set_index("time").value
+    adjusted = recovered_rain_fluctuations(counter)
+    normal = df.value.copy()
+    if adjusted:
+        mask = df.time.isin(adjusted)
+        normal.loc[mask] = df.loc[mask, "time"].map(adjusted)
+    changes = normal.diff()
     # Rebase at unexplained discontinuities without counting those steps.
     invalid = (
         (df.time.diff() != RAIN_STEP) | changes.isna() | (changes < -1) | (changes >= RAIN_JUMP_MM)
     )
-    high = df.value.groupby(invalid.cumsum()).cummax()
+    high = normal.groupby(invalid.cumsum()).cummax()
     result["value"] = high.diff().mask(invalid | (changes < 0))
     return result
 
@@ -616,3 +694,4 @@ def tide_cards(events, now):
         third = "Following high"
         top = highs.iloc[1] if len(highs) > 1 else None
     return [("Next high", high), ("Next low", low), (third, top)]
+

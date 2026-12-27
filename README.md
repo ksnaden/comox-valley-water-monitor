@@ -49,3 +49,8 @@ python -m streamlit run app.py
 ```
 
 Streamlit Community Cloud runs [app.py](app.py) from `main`. [data_sources.py](data_sources.py) handles the feeds and calculations, [watershed_map.py](watershed_map.py) draws the diagram and [dashboard.css](assets/dashboard.css) styles the dashboard. The optional collector runs separately and requires permission before use.
+
+### Shareable infographic
+The download button at the bottom of the live dashboard renders a PNG using the same observation snapshot and cached tide/weather forecasts. River and reservoir trends cover the past 72 hours; local, labelled vertical scales expand automatically and nearby reference lines appear when relevant. Rainfall uses the shared checked rolling and daily calculations; a tilde denotes a provisional total. The approved original Comox Lake photo is reused from `assets/comox-lake.webp`.
+
+Generate independently with `python infographic.py --output water_conditions.png` (retrieves current data). The renderer does not fetch data when called from the dashboard. Forecasts or readings that cannot be verified remain unavailable.

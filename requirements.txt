@@ -2,3 +2,5 @@ streamlit>=1.52,<2
 pandas>=2.2,<3
 requests>=2.32,<3
 plotly>=5.24,<7
+matplotlib>=3.8,<4
+Pillow>=10,<13

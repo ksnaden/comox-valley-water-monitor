@@ -17,9 +17,9 @@ from station_photos import beside_photo, thumbnail_styles
 from watershed_map import watershed_svg
 
 # The reference lines and the summaries must use the same values and units.
-FREE_SPILL_M = 135.330
-BRIDGE_TEN_YEAR_M = 4.185
-TSOLUM_RETURN_FLOWS = ((185.2, "2-year"), (235.5, "5-year"), (262.0, "10-year"))
+FREE_SPILL_M = ds.FREE_SPILL_M
+BRIDGE_TEN_YEAR_M = ds.BRIDGE_TEN_YEAR_M
+TSOLUM_RETURN_FLOWS = ds.TSOLUM_RETURN_FLOWS
 WATER_BLUE = "#187ca4"
 WATER_FILL = "rgba(24,124,164,.15)"
 CHART_TIME = "%{x|%b %d, %-I:%M %p} PT"
@@ -554,18 +554,17 @@ def rain_panel(snapshot, now):
         heading("Precipitation at Comox Dam", row=row, now=now)
         if df is None:
             return
-        gauge = ds.RainGauge(df)
+        rolling, daily = ds.rain_report(df, row)
         interruptions = set()
         l, r = st.columns([1, 2])
         with l:
             cards = []
             has_older_total = False
             has_flagged_total = False
-            for duration, label in [(24, "24h"), (48, "48h"), (168, "7d")]:
-                result, asof = gauge.recent(duration)
+            for label, (result, asof) in zip(("24h", "48h", "7d"), rolling):
                 value = result.value
                 interruptions.update(result.interruptions)
-                prefix = "~" if result.interruptions else ""
+                prefix = "~" if result.flagged and result.value is not None else ""
                 available = value is not None and pd.notna(value)
                 has_flagged_total = has_flagged_total or (available and result.flagged)
                 when = ""
@@ -584,26 +583,8 @@ def rain_panel(snapshot, now):
         with r:
             days = []
             missing_days = []
-            observed = df.dropna(subset=["value"]).sort_values("time")
-            window_start = row.time - pd.Timedelta(days=7)
-            first = max(observed.time.iloc[0], window_start)
-            latest_day = row.time.floor("D")
-            last_day_with_elapsed_time = (row.time - pd.Timedelta(nanoseconds=1)).floor("D")
-            for day in pd.date_range(window_start.floor("D"), last_day_with_elapsed_time, freq="D"):
+            for day, start, end, result in daily:
                 day_end = day + pd.Timedelta(days=1)
-                start = max(day, first)
-                end = min(day_end, row.time)
-                result = gauge.between(start, end)
-                if result.value is None and day == latest_day:
-                    recent = observed[
-                        (observed.time >= max(start, end - pd.Timedelta(hours=6)))
-                        & (observed.time < end)
-                    ]
-                    for earlier in recent.time.sort_values(ascending=False):
-                        result = gauge.between(start, earlier)
-                        if result.value is not None:
-                            end = earlier
-                            break
                 value = result.value
                 interruptions.update(result.interruptions)
                 plot_day = day.tz_localize(None)
@@ -618,7 +599,7 @@ def rain_panel(snapshot, now):
                         ) + "Estimated after gauge interruption"
                     elif result.flagged:
                         status += " · provisional"
-                    label = ("~" if result.interruptions else "") + f"{value:.0f}"
+                    label = ("~" if result.flagged else "") + f"{value:.0f}"
                     days.append((plot_day, value, status, label))
             st.caption("Daily precipitation (mm)")
             fig = go.Figure()
@@ -672,9 +653,9 @@ def rain_panel(snapshot, now):
         notes = []
         if interruptions:
             dates = ", ".join(dict.fromkeys(f"{t:%b} {t.day}" for t in sorted(interruptions)))
-            notes.append(f"~ Estimated due to a gauge interruption on {dates}.")
-        elif has_flagged_total:
-            notes.append("Some totals use readings with brief gaps or small gauge adjustments.")
+            notes.append(f"Gauge interruption on {dates}; affected totals are estimates.")
+        if has_flagged_total or any(result.flagged and result.value is not None for _, _, _, result in daily):
+            notes.append("~ Provisional totals: brief gaps or small gauge fluctuations.")
         if has_older_total:
             notes.append("An “As of” time means a newer total couldn’t be verified.")
         if notes:
@@ -1213,6 +1194,42 @@ def tide_panel(now, events, cards, station, fetched):
         )
 
 
+@st.cache_data(ttl=900, max_entries=4, show_spinner=False)
+def infographic_bytes(now, snapshot, events, city, upper):
+    """The PNG uses the same cached observations, tide events and forecasts as the page."""
+    from infographic import render_png
+
+    return render_png({"now": now, "obs": snapshot, "tides": events, "city": city, "upper": upper})
+
+
+def infographic_download(now, snapshot, events):
+    with st.container(border=True, key="panel_infographic"):
+        heading("Download infographic")
+        station_codes = ("cmx", "cru", "cox", "puc2", "tso", "crt")
+        selected = {code: snapshot.get(code, {}) for code in station_codes}
+        forecasts = []
+        for location in ("Courtenay", "Lake Beautiful"):
+            try:
+                forecasts.append(weather(location))
+            except (ValueError, TypeError, KeyError, OSError):
+                forecasts.append(None)
+        try:
+            png = infographic_bytes(now, selected, events, *forecasts)
+            st.download_button(
+                "Download latest infographic (PNG)",
+                data=png,
+                file_name=f"Comox_Valley_Water_Conditions_{now:%Y-%m-%d_%H%M}_PT.png",
+                mime="image/png",
+                key="download_infographic",
+                on_click="ignore",
+                type="primary",
+            )
+            st.caption("Shareable image · Includes the same latest available readings as this dashboard.")
+        except Exception:
+            logging.getLogger(__name__).exception("Infographic generation failed")
+            st.warning("Infographic temporarily unavailable. The rest of the dashboard is unaffected.")
+
+
 @st.fragment(run_every="15m")
 def dashboard():
     """Refresh all panels against one clock and one set of station readings."""
@@ -1315,6 +1332,8 @@ def dashboard():
             "River and reservoir charts show 72 hours. Breaks in the lines mean readings are missing. The banner shows the newest station observation. Saved readings come from the last successful update. Independent monitoring, not an official warning or forecast. All times Pacific (UTC−7). Provisional observations may be revised; return levels are not safety thresholds. Check official notices for decisions. Not affiliated with the data providers."
         )
         st.markdown("[Cumberland Matters](https://www.cumberlandmatters.com/)")
+    infographic_download(now, snapshot, events)
 
 
 dashboard()
+
