@@ -180,3 +180,22 @@
 .st-key-panel_sources .stDownloadButton button:focus-visible {outline:2px solid #086b98;outline-offset:3px;}
 .tide-card.above-reference {background:#fff0d3;border:1px solid #c68b48;}
 .tide-card.above-reference .tide-height {color:#85530b;}
+
+
+/* The two tributary cards align with their downstream river panels. */
+[class*="st-key-panel_branch_"] {min-height:142px;}
+[class*="st-key-panel_branch_"] [class*="st-key-photo_row_"] {gap:7px;}
+[class*="st-key-panel_branch_"] [class*="st-key-sitephoto_"] button {
+    width:64px;height:64px;flex-shrink:0;
+}
+[class*="st-key-panel_branch_"] [class*="st-key-sitephoto_"] button [data-testid="stMarkdownContainer"] p {
+    font-size:9px;
+}
+[class*="st-key-panel_branch_"] .gauge-summary {padding:2px 0;gap:1px;}
+[class*="st-key-panel_branch_"] .gauge-summary b {font-size:.84rem;}
+[class*="st-key-panel_branch_"] .gauge-summary strong {font-size:1.2rem;}
+[class*="st-key-panel_branch_"] .gauge-summary small {font-size:.7rem;}
+@media(max-width:640px) {
+    [class*="st-key-panel_branch_"] {min-height:0;}
+    [class*="st-key-panel_branch_"] [class*="st-key-sitephoto_"] button {width:64px;height:64px;}
+}

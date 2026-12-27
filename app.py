@@ -1007,23 +1007,29 @@ def discharge_comparison(snapshot, now, end):
 def additional_gauges(snapshot, now, end):
     # A map link and its photo row link both reveal the same full chart.
     start = end - pd.Timedelta(hours=ds.HISTORY_HOURS)
-    gauges = [
-        ("pud2", "Puntledge below diversion"),
-        ("brn", "Browns River"),
-        ("dove", "Dove Creek"),
+    groups = [
+        ("Lower Puntledge watershed", "lower", [
+            ("pud2", "Puntledge below diversion"),
+            ("brn", "Browns River"),
+        ]),
+        ("Tsolum watershed", "tsolum", [("dove", "Dove Creek")]),
     ]
-    with st.container(border=True, key="panel_tributaries"):
-        for col, (code, label) in zip(st.columns(len(gauges)), gauges, strict=True):
-            _, row = ds.available_measurement(snapshot, code, now)
-            value = num(row.value, 1, "m³/s") if row is not None else "Unavailable"
-            when = status(row, now) if row is not None else ""
-            with col, beside_photo(code):
-                st.markdown(
-                    f'<a class="gauge-summary" href="#{code}" target="_self">'
-                    f"<b>{label}</b><strong>{value}</strong><small>{when}</small>"
-                    "<span>View chart ↓</span></a>",
-                    unsafe_allow_html=True,
-                )
+    gauges = [gauge for _, _, group in groups for gauge in group]
+    for col, (title, key, group) in zip(st.columns(2), groups, strict=True):
+        with col, st.container(border=True, key="panel_branch_" + key):
+            heading(title)
+            columns = st.columns(len(group)) if len(group) > 1 else [st.container()]
+            for cell, (code, label) in zip(columns, group, strict=True):
+                _, row = ds.available_measurement(snapshot, code, now)
+                value = num(row.value, 1, "m³/s") if row is not None else "Unavailable"
+                when = status(row, now) if row is not None else ""
+                with cell, beside_photo(code):
+                    st.markdown(
+                        f'<a class="gauge-summary" href="#{code}" target="_self">'
+                        f"<b>{label}</b><strong>{value}</strong><small>{when}</small>"
+                        "<span>View chart ↓</span></a>",
+                        unsafe_allow_html=True,
+                    )
     for code, label in gauges:
         with st.container(key="extra_" + code):
             frame, row = ds.available_measurement(snapshot, code, now)
@@ -1273,10 +1279,6 @@ def dashboard():
     )
     discharge_comparison(snapshot, now, shared_end)
     additional_gauges(snapshot, now, shared_end)
-    st.markdown(
-        '<div class="flow-split"><div>↓ &nbsp; Lower Puntledge watershed</div><div>Tsolum watershed</div></div>',
-        unsafe_allow_html=True,
-    )
     left, right = st.columns(2)
     with left:
         readings(snapshot, "puc2", now, compact=True, shared_end=shared_end)
